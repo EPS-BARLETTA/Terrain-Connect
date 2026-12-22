@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#123a5c">
+  <title>TerrainConnect · Équipes, tournois et fiches de match</title>
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="manifest" href="manifest.json">
+  <link rel="stylesheet" href="style.css?v=1">
+  <script src="carnet-bridge.js?v=1"></script>
+  <script defer src="lib/qrcode.js"></script>
+  <script defer src="lib/jsQR.js"></script>
+  <script defer src="app.js?v=1"></script>
+</head>
+<body>
+  <header class="top">
+    <div class="brand"><span class="logo" aria-hidden="true">🏟️</span><div><h1>TerrainConnect</h1><p id="context">Équipes, tournois et fiches de match</p></div></div>
+    <p id="carnetStatus" class="carnet-status" role="status" hidden></p>
+  </header>
+
+  <nav class="steps" id="steps" aria-label="Étapes">
+    <button type="button" data-step="reglages"><b>1</b> Réglages</button>
+    <button type="button" data-step="equipes"><b>2</b> Équipes</button>
+    <button type="button" data-step="matchs"><b>3</b> Matchs</button>
+    <button type="button" data-step="classement"><b>4</b> Classement</button>
+    <button type="button" data-step="fiches"><b>5</b> Fiches élèves</button>
+    <button type="button" data-step="suivi">Suivi</button>
+  </nav>
+
+  <main id="main"></main>
+
+  <dialog id="dialog" class="sheet"></dialog>
+  <div id="toast" class="toast" role="status" hidden></div>
+</body>
+</html>
