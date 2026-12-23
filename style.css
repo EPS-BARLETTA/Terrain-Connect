@@ -231,3 +231,13 @@ body.mode-raquette .seg button[aria-checked=true] { background: #fbefe6; }
 .pool.is-cons { background: #fdf0e6; color: #9a4510; }
 .end-box { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 12px; padding: 12px 14px; border-radius: 12px; background: #fffbea; }
 td.info { white-space: normal; min-width: 130px; color: var(--muted); font-size: .9rem; }
+
+/* Photos du trombinoscope */
+.face { width: 30px; height: 30px; border-radius: 50%; object-fit: cover; flex: 0 0 auto; background: #e3e9ef; }
+.face.is-initials { display: inline-grid; place-items: center; font-size: .72rem; font-weight: 800; color: #4b5d6d; }
+.face.big { width: 44px; height: 44px; grid-row: span 2; }
+.face.huge { width: 72px; height: 72px; font-size: 1.3rem; }
+.face.in-pill { width: 26px; height: 26px; margin: 0 8px 0 -10px; border: 2px solid rgb(255 255 255 / 70%); }
+.member { display: flex; align-items: center; gap: 10px; }
+.with-face { display: flex; align-items: center; gap: 14px; }
+.person { border-left: 5px solid var(--bg); }

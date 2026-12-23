@@ -59,6 +59,8 @@
     teams: [], tournament: null, fixed: null, history: [],
   });
 
+  // Photos du trombinoscope reçues du carnet : gardées en mémoire seulement, jamais enregistrées ni envoyées.
+  let photos = {};
   let state = fresh(), classe = null, timer = {left: 0, running: false, id: 0, slot: 0};
   const embedded = !!(window.Carnet && Carnet.embedded);
 
@@ -806,7 +808,7 @@
         <div class="teams ${solo() ? 'is-solo' : ''}">${state.teams.map(t => `
           <article class="team" data-team="${t.id}" style="--bg:${t.bg};--fg:${t.fg}">
             <header><span>${esc(t.name)}</span><small>${t.ids.length}</small>${solo() ? '' : `<button type="button" class="paint" data-paint="${t.id}" aria-label="Changer la couleur de ${esc(t.name)}">🎨</button>`}</header>
-            ${solo() ? '' : `<ul>${t.ids.map(id => `<li><button type="button" class="member" data-id="${id}" aria-pressed="${picked === id}">${esc(nameOf(id))}</button></li>`).join('')}</ul>`}
+            ${solo() ? '' : `<ul>${t.ids.map(id => `<li><button type="button" class="member" data-id="${id}" aria-pressed="${picked === id}">${face(id)}<span>${esc(nameOf(id))}</span></button></li>`).join('')}</ul>`}
           </article>`).join('')}</div>
         ${embedded && !solo() ? '<button type="button" class="ghost" id="keepGroups">👥 Garder ces équipes dans le carnet</button>' : ''}
       </section>
@@ -905,7 +907,9 @@
   }
 
   // ----- 3. Matchs -----
-  const pill = (id, extra = '') => { const t = team(id); return t ? `<span class="pill ${extra}" style="--bg:${t.bg};--fg:${t.fg}">${esc(t.name)}</span>` : '<span class="pill is-empty">—</span>'; };
+  // Visage d'un élève : sa photo du trombinoscope, sinon ses initiales.
+  const face = (id, cls = '') => photos[id] ? `<img class="face ${cls}" src="${photos[id]}" alt="">` : `<span class="face is-initials ${cls}" aria-hidden="true">${esc(nameOf(id).split(/\s+/).slice(0, 2).map(w => w[0] || '').join('').toUpperCase())}</span>`;
+  const pill = (id, extra = '') => { const t = team(id); return t ? `<span class="pill ${extra}" style="--bg:${t.bg};--fg:${t.fg}">${t.ids.length === 1 && photos[t.ids[0]] ? face(t.ids[0], 'in-pill') : ''}${esc(t.name)}</span>` : '<span class="pill is-empty">—</span>'; };
   function renderMatches() {
     const tour = state.tournament, s = state.settings, slot = Math.min(Math.max(1, timer.slot || firstOpenSlot()), tour.slots);
     timer.slot = slot;
@@ -1143,14 +1147,14 @@
       <div class="row-head"><h2>Fiches élèves</h2>${embedded ? `<small class="sent">${sentAt ? '✓ Envoyées au carnet à ' + sentAt : 'Envoi automatique au carnet'}</small>` : ''}</div>
       <p class="hint">Le résultat de l’équipe devient le résultat de chaque élève, avec ses rôles${state.settings.scoring === 'eleves' ? ' et ses points marqués' : ''}.</p>
       <div class="people">${list.map(p => { const f = sheet(p.id), r = f?.row; return `<button type="button" class="person" data-id="${p.id}" style="--bg:${f?.t.bg || '#ccc'}">
-        <span class="dot"></span><b>${esc(p.name)}</b><small>${r && r.j ? `${r.v} V · ${racket() ? '' : r.n + ' N · '}${r.d} D` : 'Pas encore joué'}</small></button>`; }).join('')}</div>
+        ${face(p.id, 'big')}<b>${esc(p.name)}</b><small>${r && r.j ? `${r.v} V · ${racket() ? '' : r.n + ' N · '}${r.d} D` : 'Pas encore joué'}</small></button>`; }).join('')}</div>
     </section>`;
     main.querySelectorAll('.person').forEach(b => b.onclick = () => personDialog(b.dataset.id));
   }
   function personDialog(id) {
     const f = sheet(id), r = f?.row, past = state.history.filter(h => h.id !== state.tournament?.id && h.teams.some(t => t.ids.includes(id)));
     const totals = playerTotals(id);
-    openDialog(`<h2>${esc(nameOf(id))}</h2>
+    openDialog(`<h2 class="with-face">${face(id, 'huge')}${esc(nameOf(id))}</h2>
       ${f ? `<p class="versus">${pill(f.t.id)} ${f.pool ? `<span class="pool">${state.tournament.pools.length > 1 ? f.pool.id + ' · ' : ''}${r?.rank ? nth(r.rank) : '–'} sur ${f.size}</span>` : ''}</p>
       <div class="figures">
         <div><b>${r?.v || 0}</b><small>victoires</small></div>${racket() ? '' : `<div><b>${r?.n || 0}</b><small>nuls</small></div>`}<div><b>${r?.d || 0}</b><small>défaites</small></div>
@@ -1213,6 +1217,7 @@
         state.date = c.date || today();
         state.activity = c.activity && c.activity !== 'TerrainConnect' ? c.activity : state.activity;
         state.roster = (c.students || []).map(p => ({id: p.id, name: p.name, active: p.active !== false, status: p.status}));
+        photos = Object.fromEntries((c.students || []).filter(p => /^data:image\/(jpeg|png|webp);base64,/.test(p.photo || '')).map(p => [p.id, p.photo]));
         // Un élève devenu absent ou dispensé sort de son équipe ; ses matchs déjà joués restent.
         const here = new Set(players().map(p => p.id));
         state.teams.forEach(t => { t.ids = t.ids.filter(id => here.has(id)); });
