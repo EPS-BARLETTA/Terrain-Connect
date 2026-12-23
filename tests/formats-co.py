@@ -22,13 +22,13 @@ try:
     p.locator('[data-step=equipes]').click(); p.locator(f'[data-name=plan] button[data-value={plan}]').click(); p.click('#build'); p.wait_for_timeout(100)
   # Poules classantes
   start('classant'); assert len(S()['pools'])==2
-  play_all(p); p.locator('[data-step=classement]').click(); p.click('#placement'); p.wait_for_timeout(100)
+  play_all(p); p.locator('[data-step=classement]').click(); p.click('[data-next=placement]'); p.wait_for_timeout(100)
   T=S(); assert [x['id'] for x in T['pools']]==['Places 1 à 2','Places 3 à 4','Places 5 à 6','Places 7 à 8'], T['pools']
   play_all(p); p.locator('[data-step=classement]').click(); txt=p.inner_text('.general'); assert 'Classement final' in txt.replace('🥇 ','') or 'CLASSEMENT FINAL' in txt.upper()
   ranks=p.locator('.general tbody tr td:first-child').all_inner_texts(); assert ranks==[str(i) for i in range(1,9)], ranks
   p.screenshot(path=f'{SH}/co-classant.png',full_page=True)
   # Coupe du monde
-  start('coupe'); play_all(p); p.locator('[data-step=classement]').click(); p.click('#final'); p.wait_for_timeout(100)
+  start('coupe'); play_all(p); p.locator('[data-step=classement]').click(); p.click('[data-next=final]'); p.wait_for_timeout(100)
   T=S(); r1=[m for m in T['matches'] if m.get('round')==1]; assert len(r1)==4 and all(m['stage']=='Places 1 à 8' for m in r1)
   play_all(p); T=S(); r2=[m['stage'] for m in T['matches'] if m.get('round')==2]; assert sorted(r2)==['Places 1 à 4']*2+['Places 5 à 8']*2, r2
   play_all(p); T=S(); r3=sorted(m['stage'] for m in T['matches'] if m.get('round')==3); assert r3==sorted(['Finale','Match pour la 3ᵉ place','Match pour la 5ᵉ place','Match pour la 7ᵉ place']), r3

@@ -44,6 +44,18 @@ CHECK=r"""(cfg)=>{
   if(plan==='montee'||plan==='defi'){ const l=t.ladder; if(new Set(l).size!==teams.length||l.length!==teams.length) fail('échelle abîmée '+l.length); }
   if(plan==='suisse'&&cfg.settings.rotations<=Math.ceil(Math.log2(teams.length))+1){ const pr=t.matches.map(m=>[m.a,m.b].sort().join('|')); if(new Set(pr).size!==pr.length) fail('revanche en ronde suisse'); }
   if(plan==='championnat'){ const pr=t.matches.map(m=>[m.a,m.b].sort().join('|')); if(new Set(pr).size!==pr.length&&t.champFrom+cfg.settings.rotations<=(teams.length%2?teams.length:teams.length-1)) fail('même rencontre deux fois au championnat'); }
+  // Suites au hasard : montée-descente, relancer, classement, groupes de niveau, phase finale, rotation de plus.
+  const followups=[];
+  for(let step=0; step<(cfg.follow||0); step++){
+    const tt=S().tournament, dyn=['montee','defi','suisse','atp'].includes(tt.plan)||!!tt.cls;
+    if(dyn && T.canContinue()) break;
+    const opts=[]; if(tt.plan!=='championnat'){ if(!dyn){ if(tt.pools.length>1) opts.push('updown','placement'); opts.push('relaunch') } else if(!tt.cls&&tt.plan!=='atp') opts.push('more'); opts.push('level'); if(!tt.cls) opts.push('final') }
+    if(!opts.length) break;
+    const k=opts[Math.floor(rnd()*opts.length)]; followups.push(k);
+    try{ ({updown:()=>T.next(Math.min(1,Math.floor(Math.min(...tt.pools.map(p=>p.teams.length))/2))),placement:T.placement,relaunch:T.relaunch,level:T.level,final:T.final,more:T.more})[k](); }catch(e){ fail('suite '+k+' : '+e.message); break }
+    playAll(); checkSlots(); if((['montee','defi','suisse','atp'].includes(S().tournament.plan)||S().tournament.cls)&&T.canContinue()) fail('suite non terminée après '+followups.join(' > '));
+    const all=T.overall(); if(all.length!==teams.length||JSON.stringify(all.map(r=>r.rank))!==JSON.stringify(all.map((_,i)=>i+1))) fail('classement cassé après '+followups.join(' > '));
+  }
   // Fiches élèves et écrans
   for(const id of ids){ const f=T.sheet(id); if(!f||!f.row) { fail('fiche vide '+id); break } if(!(f.row.rank>=1&&f.row.rank<=f.size)) { fail('rang incohérent sur une fiche'); break } }
   for(const st of ['reglages','equipes','matchs','classement','fiches','suivi']){ try{ T.go(st); const h=document.getElementById('main').innerHTML; if(/undefined|NaN|\[object/.test(h)) fail('texte cassé à l’écran '+st+' : '+(h.match(/.{0,40}(undefined|NaN|\[object).{0,40}/)||[''])[0]); }catch(e){ fail('erreur écran '+st+' : '+e.message) } }
@@ -61,7 +73,7 @@ def cfg(i):
     if st.get('format') in ('double','ronde') and n<4: n=4
     st['roles']=dict(arbitre=R.random()<.6,marqueur=R.random()<.3,coach=R.random()<.3)
     st['scoring']='prof'
-    return dict(n=n,settings=st,seed=R.randint(1,10**6),updown=R.choice([None,0,1,2]))
+    return dict(n=n,settings=st,seed=R.randint(1,10**6),updown=R.choice([None,0,1,2]),follow=R.choice([0,1,2,3]))
 fails=[]
 try:
  with sync_playwright() as pw:

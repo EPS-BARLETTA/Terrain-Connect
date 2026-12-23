@@ -293,3 +293,37 @@ body.observe { background: var(--bg); }
 .jrank { margin-left: auto; padding: 1px 8px; border-radius: 999px; background: var(--navy); color: #fff; font-size: .78rem; }
 .swap { margin: 0 8px 8px; min-height: 40px; width: calc(100% - 16px); }
 .relay-row > small { font-weight: 700; }
+
+/* Fiches de groupe */
+.gm-list { display: grid; gap: 10px; margin: 12px 0; }
+.gm { border: 2px solid var(--line); border-radius: 14px; padding: 10px 12px; background: #fff; }
+.gm.is-ok { border-color: #a6d8b6; background: #f6fbf7; }
+.gm header { display: flex; justify-content: space-between; align-items: center; color: var(--muted); font-weight: 700; font-size: .85rem; margin-bottom: 6px; }
+.gm-vs, .gm-pick { display: grid; grid-template-columns: 1fr auto 1fr; gap: 8px; align-items: center; margin-bottom: 6px; }
+.gm-vs > div:last-child { text-align: right; }
+.gm-who { display: block; color: var(--muted); font-size: .8rem; margin-top: 2px; }
+.gm-pick select { min-height: 46px; border: 1px solid var(--line); border-radius: 10px; padding: 0 8px; font: inherit; background: #fff; min-width: 0; }
+.gm-row { display: grid; grid-template-columns: 1fr 70px auto 70px; gap: 6px; align-items: center; margin: 4px 0; }
+.gm-row small { color: var(--muted); font-weight: 600; }
+.gm-row input { min-height: 46px; border: 1px solid var(--line); border-radius: 10px; text-align: center; font: 800 1.2rem system-ui; min-width: 0; }
+.gm-msg { color: var(--danger); font-weight: 700; margin: 4px 0 0; } .gm-msg:empty { display: none; }
+.tight-buttons { display: flex; gap: 8px; }
+.next-list { display: grid; gap: 8px; margin-top: 10px; }
+.next-opt { display: grid; grid-template-columns: 1fr auto; gap: 10px; align-items: center; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; }
+.next-opt small { display: block; color: var(--muted); }
+.next-opt .stepper { margin-top: 6px; }
+.next-card.is-closed { border-top: 6px solid var(--accent); }
+#print { display: none; }
+@media print {
+  body > *:not(#print) { display: none !important; }
+  #print { display: block; }
+  .print-page { page-break-after: always; padding: 10mm; font-size: 12pt; color: #000; }
+  .print-page header { display: flex; justify-content: space-between; align-items: flex-start; gap: 10mm; margin-bottom: 6mm; }
+  .print-page h1 { font-size: 20pt; margin: 0; }
+  .print-qr { width: 38mm; text-align: center; } .print-qr svg { width: 100%; height: auto; } .print-qr small { display: block; }
+  .print-page table { width: 100%; border-collapse: collapse; }
+  .print-page th, .print-page td { border: 1px solid #000; padding: 3mm 2mm; vertical-align: top; }
+  .print-page td small { display: block; font-size: 9pt; }
+  .print-page td.box { min-width: 22mm; text-align: center; }
+  .print-note { margin-top: 5mm; font-size: 10pt; }
+}

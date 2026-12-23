@@ -93,10 +93,10 @@ try:
    # montée-descente : tous les matchs du tour 1 joués, puis tour 2
    p.evaluate("TerrainConnect.state.tournament.matches.forEach((m,i)=>{if(!m.sets.length)m.sets=[[11,(i*7)%10]]})")
    before=p.evaluate("(()=>{const T=TerrainConnect.state.tournament;return T.pools.map(p=>p.teams)})()")
-   p.locator('[data-step=classement]').click(); p.locator('#nextPhase').scroll_into_view_if_needed()
+   p.locator('[data-step=classement]').click(); p.locator('[data-next=updown]').scroll_into_view_if_needed()
    p.screenshot(path=f'{SH}/{vn}-9-montee.png',full_page=True)
    ranks=p.evaluate("[...document.querySelectorAll('table.standings')].map(t=>[...t.querySelectorAll('tbody tr')].map(r=>r.querySelector('.pill').textContent))")
-   p.click('#nextPhase'); p.wait_for_timeout(200)
+   p.click('[data-next=updown]'); p.wait_for_timeout(200)
    T=p.evaluate('TerrainConnect.state.tournament'); assert T['phase']==2 and any(m['phase']==2 for m in T['matches'])
    name=lambda i:p.evaluate(f"TerrainConnect.state.teams.find(t=>t.id==='{i}').name")
    newA=[name(i) for i in T['pools'][0]['teams']]; newB=[name(i) for i in T['pools'][1]['teams']]
