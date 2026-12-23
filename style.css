@@ -192,3 +192,33 @@ textarea { width: 100%; padding: 12px; border: 1px solid var(--line); border-rad
 .standings.compact tr.is-played td { background: #f6faf7; }
 .standings.compact tbody tr:first-child td { background: inherit; }
 .mini { min-height: 34px; padding: 0 10px; font-size: .85rem; }
+
+.team header { gap: 8px; }
+.team header span { flex: 1; }
+.paint { width: 40px; height: 36px; border: 0; border-radius: 10px; background: rgb(255 255 255 / 30%); font-size: 1.1rem; }
+.palette { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 8px; margin: 12px 0; }
+.palette button { display: grid; gap: 2px; place-items: center; min-height: 64px; border: 3px solid transparent; border-radius: 14px; background: var(--bg); color: var(--fg); font-weight: 800; box-shadow: inset 0 0 0 1px rgb(0 0 0 / 12%); }
+.palette button[aria-pressed=true] { border-color: var(--ink); }
+.palette small { font-weight: 600; font-size: .75rem; opacity: .9; }
+.tip { margin-top: 10px; width: 100%; border-color: #bfe3cb; color: var(--accent-dark); }
+
+/* Deux modes */
+.mode-badge { margin-left: 8px; padding: 2px 10px; border-radius: 999px; background: rgb(255 255 255 / 16%); font-size: .8rem; font-weight: 700; vertical-align: 3px; }
+body.mode-raquette { --navy: #6b2f0e; --accent: #d9661a; --accent-dark: #9a4510; }
+body.mode-raquette .preview { background: #fdf0e6; }
+body.mode-raquette .seg button[aria-checked=true] { background: #fbefe6; }
+.modes { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; margin-top: 14px; }
+.mode { display: grid; gap: 8px; justify-items: start; padding: 22px; min-height: 190px; text-align: left; border: 0; border-radius: 18px; color: #fff; }
+.mode span { font-size: 2rem; }
+.mode b { font-size: 1.35rem; }
+.mode small { font-size: .95rem; opacity: .92; }
+.mode.is-collectif { background: linear-gradient(135deg, #17603a, #1f8a4c); }
+.mode.is-raquette { background: linear-gradient(135deg, #9a4510, #d9661a); }
+.switch-mode { margin-top: 10px; }
+/* Montée-descente */
+.move { font-weight: 900; margin-left: 4px; }
+.move.up { color: #1f8a4c; }
+.move.down { color: #c94a4a; }
+.phase-title { margin: 0; text-align: center; font-weight: 800; font-size: 1.1rem; color: var(--navy); }
+/* Le statut du carnet n'est pas un bouton */
+.carnet-status { background: none; padding: 0; opacity: .85; }

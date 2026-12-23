@@ -19,9 +19,13 @@
   const color = i => { const c = COLORS[i % COLORS.length], n = Math.floor(i / COLORS.length); return {name: c[0] + (n ? ' ' + (n + 1) : ''), bg: c[1], fg: c[2]}; };
   const POOL = i => 'Poule ' + String.fromCharCode(65 + i);
 
+  // Réglages propres à chaque mode : chacun garde les siens.
+  const defaults = sport => sport === 'raquette'
+    ? {sport, format: 'simple', courts: 4, teamSize: 2, mode: 'aleatoire', poolSize: 4, levelPools: true, plan: 'poules', rotations: 6, roles: {arbitre: true, marqueur: false, coach: false}, scoring: 'prof', setsToWin: 1, points: 11, minutes: 8}
+    : {sport, format: 'simple', courts: 2, teamSize: 5, mode: 'aleatoire', poolSize: 4, levelPools: false, plan: 'max', rotations: 6, roles: {arbitre: true, marqueur: false, coach: false}, scoring: 'prof', setsToWin: 1, points: 11, minutes: 6};
   const fresh = () => ({
-    v: 1, step: 'reglages', date: today(), activity: '', manual: '', roster: [],
-    settings: {sport: 'collectif', format: 'simple', courts: 2, teamSize: 5, mode: 'aleatoire', poolSize: 4, levelPools: false,
+    v: 1, step: 'reglages', date: today(), activity: '', manual: '', roster: [], chosen: false, bySport: {},
+    settings: {sport: 'collectif', format: 'simple', courts: 2, teamSize: 5, mode: 'aleatoire', poolSize: 4, levelPools: false, plan: 'max', rotations: 6,
       roles: {arbitre: true, marqueur: false, coach: false}, scoring: 'prof', setsToWin: 1, points: 11, minutes: 6},
     teams: [], tournament: null, fixed: null, history: [],
   });
@@ -54,6 +58,7 @@
     if (!saved || saved.v !== 1) return;
     const keep = fresh();
     state = {...keep, ...saved, settings: {...keep.settings, ...saved.settings, roles: {...keep.settings.roles, ...saved.settings?.roles}}};
+    if (saved.chosen === undefined) state.chosen = !!(saved.teams?.length || saved.tournament || saved.history?.length);
     if (!sameDay) Object.assign(state, {teams: [], tournament: null, step: 'reglages'});
   }
 
@@ -154,25 +159,25 @@
     return rounds;
   }
   function buildTournament() {
-    const s = state.settings, plan = poolPlan();
+    const s = state.settings, plan = s.plan === 'max' ? {count: 1, sizes: [state.teams.length]} : poolPlan();
     let order = s.levelPools ? [...state.teams].sort((a, b) => teamRating(b) - teamRating(a)) : shuffle(state.teams);
     const pools = plan.sizes.map((_, i) => ({id: POOL(i), teams: []}));
     if (s.levelPools) { let at = 0; plan.sizes.forEach((k, i) => { pools[i].teams = order.slice(at, at + k).map(t => t.id); at += k; }); }
     else order.forEach((t, i) => pools[i % pools.length].teams.push(t.id));
     // En simple, chaque joueur porte la couleur de sa poule.
     if (solo()) pools.forEach((p, i) => p.teams.forEach(id => Object.assign(team(id), {bg: color(i).bg, fg: color(i).fg})));
-    const rounds = pools.map(p => roundRobin(p.teams));
-    const pending = [];
-    for (let r = 0; r < Math.max(...rounds.map(x => x.length)); r++) rounds.forEach((pr, i) => (pr[r] || []).forEach(([a, b]) => pending.push({pool: pools[i].id, a, b})));
-    const matches = [], courts = Math.max(1, s.courts), seen = {};
-    let slot = 0;
-    while (pending.length) {
+    const slots = s.plan === 'max' ? maxPlaySlots(pools[0].id) : poolSlots(pools);
+    const matches = makeMatches(slots, pools, 0, 1, {}, 0);
+    state.tournament = {id: uid(), date: state.date, pools, matches, slots: slots.length, phase: 1, phases: [], plan: s.plan};
+    timer.slot = 1;
+  }
+  // Transforme un planning en matchs numérotés, avec les rôles tenus par ceux qui sont au repos.
+  function makeMatches(slots, pools, startSlot, phase, seen, startId) {
+    const s = state.settings, matches = [];
+    let slot = startSlot;
+    for (const inSlot of slots) {
       slot++;
-      const used = new Set(), inSlot = [];
-      for (let i = 0; i < pending.length && inSlot.length < courts;) {
-        const m = pending[i];
-        if (!used.has(m.a) && !used.has(m.b)) { used.add(m.a); used.add(m.b); inSlot.push(m); pending.splice(i, 1); } else i++;
-      }
+      const used = new Set(inSlot.flatMap(m => [m.a, m.b]));
       // Rôles : tenus par les équipes au repos, à tour de rôle, de préférence dans la même poule.
       const resting = state.teams.filter(t => !used.has(t.id)).map(t => t.id), taken = new Set();
       const pickRole = (kind, pool) => {
@@ -187,11 +192,76 @@
         if (s.roles.arbitre) roles.arbitre = pickRole('arbitre', m.pool);
         if (s.roles.marqueur) roles.marqueur = pickRole('marqueur', m.pool);
         if (s.roles.coach) { roles.coachA = pickRole('coach', m.pool); roles.coachB = pickRole('coach', m.pool); }
-        matches.push({id: 'm' + (matches.length + 1), pool: m.pool, slot, court: i + 1, a: m.a, b: m.b, sets: [], roles});
+        matches.push({id: 'm' + (startId + matches.length + 1), pool: m.pool, phase, slot, court: i + 1, a: m.a, b: m.b, sets: [], roles});
       });
     }
-    state.tournament = {id: uid(), date: state.date, pools, matches, slots: slot};
-    timer.slot = 1;
+    return matches;
+  }
+  // Tour suivant : dans chaque poule, les k premiers montent et les k derniers descendent (k = 0 : on rejoue les mêmes poules).
+  function nextPhase(k) {
+    const tour = state.tournament, phase = tour.phase || 1, tables = tour.pools.map(p => standings(p)), moves = {};
+    const pools = tour.pools.map(p => ({id: p.id, teams: []}));
+    tables.forEach((rows, i) => {
+      const ids = rows.map(r => r.id), up = i > 0 ? ids.slice(0, k) : [], down = i < tables.length - 1 && k ? ids.slice(-k) : [];
+      ids.forEach(id => {
+        const target = up.includes(id) ? i - 1 : down.includes(id) ? i + 1 : i;
+        if (target !== i) moves[id] = target < i ? 'up' : 'down';
+        pools[target].teams.push(id);
+      });
+    });
+    tour.phases = [...(tour.phases || []), {n: phase, ranks: Object.fromEntries(tables.flatMap((rows, i) => rows.map(r => [r.id, {pool: tour.pools[i].id, rank: r.rank, size: rows.length, move: moves[r.id] || ''}])))}];
+    if (solo()) pools.forEach((p, i) => p.teams.forEach(id => Object.assign(team(id), {bg: color(i).bg, fg: color(i).fg})));
+    // Les rôles déjà tenus comptent pour que chacun passe à tour de rôle.
+    const seen = {};
+    tour.matches.forEach(m => Object.entries(m.roles).forEach(([kind, id]) => { if (!id) return; const kk = kind.startsWith('coach') ? 'coach' : kind; (seen[id] = seen[id] || {})[kk] = (seen[id][kk] || 0) + 1; }));
+    const slots = poolSlots(pools);
+    tour.matches.push(...makeMatches(slots, pools, tour.slots, phase + 1, seen, tour.matches.length));
+    timer.slot = tour.slots + 1;
+    tour.slots += slots.length; tour.pools = pools; tour.phase = phase + 1;
+  }
+  // Poules : chacun rencontre toute sa poule ; les matchs remplissent les terrains libres.
+  function poolSlots(pools) {
+    const rounds = pools.map(p => roundRobin(p.teams)), pending = [], slots = [], courts = Math.max(1, state.settings.courts);
+    for (let r = 0; r < Math.max(...rounds.map(x => x.length)); r++) rounds.forEach((pr, i) => (pr[r] || []).forEach(([a, b]) => pending.push({pool: pools[i].id, a, b})));
+    while (pending.length) {
+      const used = new Set(), inSlot = [];
+      for (let i = 0; i < pending.length && inSlot.length < courts;) {
+        const m = pending[i];
+        if (!used.has(m.a) && !used.has(m.b)) { used.add(m.a); used.add(m.b); inSlot.push(m); pending.splice(i, 1); } else i++;
+      }
+      slots.push(inSlot);
+    }
+    return slots;
+  }
+  // Temps de jeu max : tous les terrains sont occupés à chaque rotation. Le repos tourne (jamais deux fois de suite
+  // si possible) et on évite de rejouer le même adversaire.
+  function maxPlaySlots(pool) {
+    const ids = state.teams.map(t => t.id), courts = Math.max(1, Math.min(state.settings.courts, Math.floor(ids.length / 2)));
+    const rests = {}, lastRest = {}, met = {}, slots = [];
+    const seenPair = (a, b) => met[a + '|' + b] || 0;
+    for (let k = 1; k <= Math.max(1, state.settings.rotations); k++) {
+      const restCount = ids.length - courts * 2;
+      const order = shuffle(ids).sort((a, b) => (rests[a] || 0) - (rests[b] || 0) || (lastRest[a] === k - 1) - (lastRest[b] === k - 1));
+      const resting = new Set(order.slice(0, restCount));
+      resting.forEach(id => { rests[id] = (rests[id] || 0) + 1; lastRest[id] = k; });
+      const playing = ids.filter(id => !resting.has(id));
+      let best = null;
+      for (let attempt = 0; attempt < 60; attempt++) {
+        const left = shuffle(playing), pairs = [];
+        let cost = 0;
+        while (left.length > 1) {
+          const a = left.shift();
+          left.sort((x, y) => seenPair(a, x) - seenPair(a, y) || Math.random() - .5);
+          const b = left.shift();
+          cost += seenPair(a, b) * 10; pairs.push([a, b]);
+        }
+        if (!best || cost < best.cost) best = {cost, pairs};
+        if (!cost) break;
+      }
+      best.pairs.forEach(([a, b]) => { met[a + '|' + b] = seenPair(a, b) + 1; met[b + '|' + a] = met[a + '|' + b]; });
+      slots.push(best.pairs.map(([a, b]) => ({pool, a, b})));
+    }
+    return slots;
   }
   const poolOf = (pools, id) => pools.find(p => p.teams.includes(id))?.id;
   const teamRating = t => t.ids.reduce((a, id) => a + rating(id), 0) / (t.ids.length || 1);
@@ -215,7 +285,7 @@
   function standings(pool) {
     const rows = pool.teams.map(id => ({id, j: 0, v: 0, n: 0, d: 0, pf: 0, pc: 0, sg: 0, sp: 0, pts: 0}));
     for (const m of state.tournament.matches) {
-      if (m.pool !== pool.id || !played(m)) continue;
+      if (m.pool !== pool.id || (m.phase || 1) !== (state.tournament.phase || 1) || !played(m)) continue;
       [[m.a, 0], [m.b, 1]].forEach(([id, side]) => {
         const row = rows.find(r => r.id === id), o = outcome(m.sets, side, racket());
         if (!row) return;
@@ -247,7 +317,8 @@
       if (m.roles.marqueur === t.id) roles.marqueur.push(m.slot);
       if (m.roles.coachA === t.id || m.roles.coachB === t.id) roles.coach.push(m.slot);
     }
-    return {t, pool, row, size: table.length, games, roles, scored};
+    const phases = (tour.phases || []).map(ph => ({n: ph.n, ...ph.ranks[t.id]})).filter(x => x.pool);
+    return {t, pool, row, size: table.length, games, roles, scored, phases};
   }
 
   // ---------- Envoi au carnet ----------
@@ -272,6 +343,8 @@
       if (f.scored) badges.push(`${f.scored} pt${f.scored > 1 ? 's' : ''} marqué${f.scored > 1 ? 's' : ''}`);
       const details = f.games.map(g => ({group: `Rotation ${g.m.slot} · Terrain ${g.m.court}`, label: 'contre ' + g.other.name, value: `${g.score} · ${{V: 'Gagné', N: 'Nul', D: 'Perdu'}[g.o.res]}${g.mine ? ' · ' + g.mine + ' pt' + (g.mine > 1 ? 's' : '') + ' perso' : ''}`.slice(0, 120)}));
       for (const [k, label] of [['arbitre', 'Arbitre'], ['marqueur', 'Marqueur'], ['coach', 'Coach']]) if (f.roles[k].length) details.push({group: 'Rôles', label, value: 'Rotation ' + f.roles[k].join(', ')});
+      f.phases.forEach(ph => details.push({group: 'Tours', label: 'Tour ' + ph.n, value: `${ph.pool} · ${nth(ph.rank)} sur ${ph.size}${ph.move === 'up' ? ' · monte' : ph.move === 'down' ? ' · descend' : ''}`}));
+      if (f.phases.length) badges.splice(1, 0, `Tour ${state.tournament.phase} · ${f.pool.id}`);
       Carnet.result(p.id, summary.slice(0, 300), {badges: badges.slice(0, 6).map(b => b.slice(0, 40)), details: details.slice(0, 40)});
       n++;
     }
@@ -298,9 +371,13 @@
   const main = $('#main');
   function go(step) { state.step = step; render(); window.scrollTo({top: 0}); save(); }
   function render() {
-    const has = {reglages: true, equipes: players().length >= 2, matchs: !!state.tournament, classement: !!state.tournament, fiches: !!state.tournament, suivi: state.history.length > 0};
+    const has = {reglages: true, equipes: state.chosen && players().length >= 2, matchs: !!state.tournament, classement: !!state.tournament, fiches: !!state.tournament, suivi: state.history.length > 0};
     if (!has[state.step]) state.step = 'reglages';
+    document.body.classList.toggle('mode-raquette', state.chosen && racket());
+    document.body.classList.toggle('mode-collectif', state.chosen && !racket());
     document.querySelectorAll('#steps button').forEach(b => { b.disabled = !has[b.dataset.step]; b.setAttribute('aria-current', b.dataset.step === state.step ? 'step' : 'false'); });
+    $('#mode').textContent = state.chosen ? (racket() ? '🏸 Raquette' : '⚽ Sports co') : '';
+    $('#mode').hidden = !state.chosen;
     $('#context').textContent = classe ? `${classe.class?.name || 'Classe'} · ${dateFr(state.date)}${state.activity ? ' · ' + state.activity : ''} · ${plural(players().length, 'présent')}` : 'Équipes, tournois et fiches de match';
     ({reglages: renderSettings, equipes: renderTeams, matchs: renderMatches, classement: renderStandings, fiches: renderSheets, suivi: renderFollow})[state.step]();
   }
@@ -318,7 +395,28 @@
   const setPath = (obj, path, value) => { const keys = path.split('.'); let o = obj; keys.slice(0, -1).forEach(k => { o = o[k]; }); o[keys.at(-1)] = value; };
 
   // ----- 1. Réglages -----
+  function switchSport(sport) {
+    const s = state.settings;
+    if (sport === s.sport) { state.chosen = true; return true; }
+    if (state.tournament?.matches.some(played) && !confirm('Changer de mode prépare un nouveau tournoi. Celui-ci reste dans le suivi. Continuer ?')) return false;
+    state.bySport = {...state.bySport, [s.sport]: JSON.parse(JSON.stringify(s))};
+    const saved = state.bySport[sport];
+    state.settings = {...defaults(sport), ...saved, roles: {...defaults(sport).roles, ...saved?.roles}, sport};
+    state.teams = []; state.tournament = null; state.chosen = true;
+    return true;
+  }
+  function renderModeChoice() {
+    main.innerHTML = `<section class="card mode-choice">
+      <h2>Quel sport aujourd’hui ?</h2>
+      <div class="modes">
+        <button type="button" data-sport="collectif" class="mode is-collectif"><span>⚽🏀🤾</span><b>Sports collectifs</b><small>Équipes de couleur, matchs par terrain, temps de jeu maximum, rôles d’arbitre et de coach.</small></button>
+        <button type="button" data-sport="raquette" class="mode is-raquette"><span>🏸🏓🎾</span><b>Sports de raquette</b><small>Simple ou double, sets, poules de niveau, montée-descente, fiche précise de chaque joueur.</small></button>
+      </div>
+    </section>`;
+    main.querySelectorAll('[data-sport]').forEach(b => b.onclick = () => { if (switchSport(b.dataset.sport)) { save(); render(); } });
+  }
   function renderSettings() {
+    if (!state.chosen) return renderModeChoice();
     const s = state.settings, n = players().length, plan = teamPlan(), playing = Math.min(s.courts * 2, plan.count);
     const groups = classe?.groups?.length;
     main.innerHTML = `
@@ -329,8 +427,8 @@
         <button type="button" id="manualUse" class="ghost">Utiliser cette liste</button>
       </section>`}
       <section class="card">
-        <h2>Le sport</h2>
-        ${seg('sport', s.sport, [['raquette', '🏸 Raquette', 'badminton, tennis de table…'], ['collectif', '⚽ Collectif', 'hand, basket, foot, volley…']])}
+        <h2>${racket() ? '🏸 Mode raquette' : '⚽ Mode sports collectifs'}</h2>
+        <button type="button" class="ghost switch-mode" id="switchMode">Passer en ${racket() ? '⚽ sports collectifs' : '🏸 raquette'}</button>
         ${racket() ? `
           <h3>Format</h3>${seg('format', s.format, [['simple', 'Simple', '1 contre 1'], ['double', 'Double', '2 contre 2']])}
           <h3>Un match se joue en</h3>${seg('setsToWin', s.setsToWin, [[1, '1 set'], [2, '2 sets gagnants']])}
@@ -342,6 +440,7 @@
         <h2>Les terrains</h2>
         ${stepper('courts', s.courts, 1, 12)}
         <p class="preview">${n ? `${plural(Math.min(s.courts, Math.floor(plan.count / 2)), 'match')} en même temps · ${plan.count - playing > 0 ? plural(plan.count - playing, solo() ? 'joueur' : 'équipe') + ' au repos à chaque rotation' : 'personne au repos'}` : ''}</p>
+        ${!solo() && n && plan.count - playing > 0 ? (() => { const fit = Math.ceil(n / (2 * s.courts)); return !racket() && fit >= 2 && fit <= 12 && fit !== s.teamSize ? `<button type="button" class="ghost tip" id="fitCourts">⚡ Pour que tout le monde joue : équipes de ${fit}</button>` : ''; })() : ''}
         <h3>Durée d'une rotation</h3>${stepper('minutes', s.minutes, 1, 30)}<p class="hint">Pour le minuteur du terrain, en minutes.</p>
       </section>
       ${solo() ? '' : `<section class="card">
@@ -371,6 +470,8 @@
       save(); render();
     });
     main.querySelectorAll('[data-role]').forEach(c => c.onchange = () => { s.roles[c.dataset.role] = c.checked; save(); render(); });
+    $('#switchMode').onclick = () => { if (switchSport(racket() ? 'collectif' : 'raquette')) { save(); render(); } };
+    $('#fitCourts')?.addEventListener('click', () => { s.teamSize = Math.ceil(n / (2 * s.courts)); state.teams = []; state.tournament = null; save(); render(); });
     $('#manualUse')?.addEventListener('click', () => { useManual($('#manual').value); state.teams = []; state.tournament = null; save(); render(); toast(plural(players().length, 'joueur') + ' prêt' + (players().length > 1 ? 's' : '')); });
     $('#toTeams').onclick = () => { if (!state.teams.length || teamsStale()) buildTeams(); go('equipes'); };
   }
@@ -388,22 +489,26 @@
         ${solo() ? '' : `<p class="hint">${picked ? 'Touche l’équipe où mettre <b>' + esc(nameOf(picked)) + '</b>.' : 'Pour changer un élève d’équipe : touche-le, puis touche sa nouvelle équipe.'}</p>`}
         <div class="teams ${solo() ? 'is-solo' : ''}">${state.teams.map(t => `
           <article class="team" data-team="${t.id}" style="--bg:${t.bg};--fg:${t.fg}">
-            <header><span>${esc(t.name)}</span><small>${t.ids.length}</small></header>
+            <header><span>${esc(t.name)}</span><small>${t.ids.length}</small>${solo() ? '' : `<button type="button" class="paint" data-paint="${t.id}" aria-label="Changer la couleur de ${esc(t.name)}">🎨</button>`}</header>
             ${solo() ? '' : `<ul>${t.ids.map(id => `<li><button type="button" class="member" data-id="${id}" aria-pressed="${picked === id}">${esc(nameOf(id))}</button></li>`).join('')}</ul>`}
           </article>`).join('')}</div>
         ${embedded && !solo() ? '<button type="button" class="ghost" id="keepGroups">👥 Garder ces équipes dans le carnet</button>' : ''}
       </section>
       <section class="card">
-        <h2>Les poules</h2>
-        <h3>${solo() ? 'Joueurs' : 'Équipes'} par poule</h3>${stepper('poolSize', s.poolSize, 2, Math.max(2, state.teams.length))}
-        ${solo() || racket() ? `<label class="toggle wide"><input type="checkbox" id="levelPools" ${s.levelPools ? 'checked' : ''}><span>Poules de niveau <small>les meilleurs ensemble, d’après les séances passées</small></span></label>` : ''}
-        <p class="preview">${plan.count > 1 ? `${plural(plan.count, 'poule')} de ${[...new Set(plan.sizes)].sort((a, b) => b - a).join(' ou ')}` : 'Une seule poule'} · ${plural(plan.matches, 'match')} · environ ${plural(Math.ceil(plan.matches / Math.max(1, Math.min(s.courts, Math.floor(state.teams.length / 2)))), 'rotation')} sur ${plural(s.courts, 'terrain')}</p>
+        <h2>Le tournoi</h2>
+        ${seg('plan', s.plan, [['max', '⚡ Temps de jeu max', 'tous les terrains occupés à chaque rotation'], ['poules', '🏆 Poules', 'chacun rencontre toute sa poule']])}
+        ${s.plan === 'max' ? `
+          <h3>Nombre de rotations</h3>${stepper('rotations', s.rotations, 1, 30)}
+          <p class="preview">${maxPreview()}</p>` : `
+          <h3>${solo() ? 'Joueurs' : 'Équipes'} par poule</h3>${stepper('poolSize', s.poolSize, 2, Math.max(2, state.teams.length))}
+          ${solo() || racket() ? `<label class="toggle wide"><input type="checkbox" id="levelPools" ${s.levelPools ? 'checked' : ''}><span>Poules de niveau <small>les meilleurs ensemble, d’après les séances passées</small></span></label>` : ''}
+          <p class="preview">${plan.count > 1 ? `${plural(plan.count, 'poule')} de ${[...new Set(plan.sizes)].sort((a, b) => b - a).join(' ou ')}` : 'Une seule poule'} · ${plural(plan.matches, 'match')} · environ ${plural(Math.ceil(plan.matches / Math.max(1, Math.min(s.courts, Math.floor(state.teams.length / 2)))), 'rotation')} sur ${plural(s.courts, 'terrain')}</p>`}
       </section>
       <div class="actions">
         ${state.tournament ? '<button type="button" class="ghost big" id="toMatches">Revenir aux matchs</button>' : ''}
         <button type="button" class="primary big" id="build">${state.tournament ? (started ? 'Nouveau tournoi' : 'Refaire le tournoi') : 'Lancer le tournoi →'}</button>
       </div>`;
-    wire(main, (name, value) => { s[name] = +value; save(); render(); });
+    wire(main, (name, value) => { s[name] = name === 'plan' ? value : +value; save(); render(); });
     $('#levelPools')?.addEventListener('change', e => { s.levelPools = e.target.checked; save(); });
     $('#redraw')?.addEventListener('click', () => {
       if (started && !confirm('Refaire les équipes ? Les matchs déjà joués restent dans le suivi.')) return;
@@ -414,6 +519,7 @@
       if (picked && teamOf(picked) !== teamOf(b.dataset.id)) return;
       e.stopPropagation(); picked = picked === b.dataset.id ? null : b.dataset.id; render();
     });
+    main.querySelectorAll('[data-paint]').forEach(b => b.onclick = e => { e.stopPropagation(); if (!picked) colorDialog(b.dataset.paint); });
     main.querySelectorAll('.team').forEach(card => card.onclick = () => {
       if (!picked) return;
       const from = teamOf(picked), to = team(card.dataset.team);
@@ -433,6 +539,29 @@
     };
   }
 
+  function maxPreview() {
+    const s = state.settings, n = state.teams.length, courts = Math.max(1, Math.min(s.courts, Math.floor(n / 2))), rest = n - courts * 2;
+    const each = s.rotations * courts * 2 / n, total = s.rotations * s.minutes;
+    return `${plural(courts, 'match')} à chaque rotation · ${rest > 0 ? plural(rest, solo() ? 'joueur' : 'équipe') + ' au repos, à tour de rôle' : 'personne au repos'} · environ ${plural(Math.round(each * 10) / 10, 'match')} par ${solo() ? 'joueur' : 'équipe'} · ${total} min de jeu prévues`;
+  }
+
+  // Couleur d'une équipe : si une autre équipe l'a déjà, elles échangent leurs couleurs.
+  const isColorName = name => COLORS.some(([c]) => new RegExp('^' + c + '( \\d+)?$').test(name));
+  function colorDialog(id) {
+    const t = team(id);
+    openDialog(`<h2>Couleur de l’équipe ${esc(t.name)}</h2>
+      <div class="palette">${COLORS.map(([name, bg, fg]) => { const other = state.teams.find(x => x.bg === bg && x !== t); return `<button type="button" data-bg="${bg}" style="--bg:${bg};--fg:${fg}" aria-pressed="${t.bg === bg}">${name}${other ? `<small>échange avec ${esc(other.name)}</small>` : ''}</button>`; }).join('')}</div>
+      <div class="actions tight"><button type="button" class="ghost" data-close>Annuler</button></div>`, d => {
+      d.querySelectorAll('[data-bg]').forEach(b => b.onclick = () => {
+        const [name, bg, fg] = COLORS.find(c => c[1] === b.dataset.bg), other = state.teams.find(x => x.bg === bg && x !== t);
+        if (other) Object.assign(other, {bg: t.bg, fg: t.fg, ...(isColorName(other.name) && isColorName(t.name) ? {name: t.name} : {})});
+        Object.assign(t, {bg, fg, ...(isColorName(t.name) ? {name} : {})});
+        if (state.fixed) state.fixed.teams = state.fixed.teams.map(f => { const x = team(f.id); return x ? {...f, name: x.name, bg: x.bg, fg: x.fg} : f; });
+        dialog.close(); save(); render();
+      });
+    });
+  }
+
   // ----- 3. Matchs -----
   const pill = (id, extra = '') => { const t = team(id); return t ? `<span class="pill ${extra}" style="--bg:${t.bg};--fg:${t.fg}">${esc(t.name)}</span>` : '<span class="pill is-empty">—</span>'; };
   function renderMatches() {
@@ -449,7 +578,7 @@
           const all = tour.matches.filter(m => m.slot === k), done = all.every(played);
           return `<button type="button" data-slot="${k}" aria-current="${k === slot}" class="${done ? 'is-done' : ''}">${done ? '✓ ' : ''}${k}</button>`;
         }).join('')}</nav>
-        <h2>Rotation ${slot} <small>sur ${tour.slots}</small></h2>
+        <h2>Rotation ${slot} <small>sur ${tour.slots}${(inSlot[0]?.phase || 1) > 1 ? ' · tour ' + inSlot[0].phase : ''}</small></h2>
         <div class="courts">${inSlot.map(m => matchCard(m, true)).join('')}</div>
         ${resting.length ? `<p class="resting"><b>Au repos :</b> ${resting.map(t => pill(t.id, 'small')).join(' ')}</p>` : ''}
         <div class="actions tight">
@@ -613,16 +742,33 @@
   }
 
   // ----- 4. Classement -----
+  let upDown = 1;
   function renderStandings() {
-    const tour = state.tournament, P = POINTS[state.settings.sport];
-    main.innerHTML = tour.pools.map(pool => {
-      const rows = standings(pool), done = tour.matches.filter(m => m.pool === pool.id && played(m)).length, total = tour.matches.filter(m => m.pool === pool.id).length;
+    const tour = state.tournament, P = POINTS[state.settings.sport], phase = tour.phase || 1, last = tour.phases?.at(-1)?.ranks || {};
+    const current = m => (m.phase || 1) === phase, allDone = tour.matches.filter(current).every(played), minSize = Math.min(...tour.pools.map(p => p.teams.length));
+    upDown = Math.min(upDown, Math.floor(minSize / 2));
+    const arrow = id => last[id]?.move === 'up' ? '<span class="move up" title="Monté">⬆</span>' : last[id]?.move === 'down' ? '<span class="move down" title="Descendu">⬇</span>' : '';
+    main.innerHTML = (phase > 1 ? `<p class="phase-title">Tour ${phase}</p>` : '') + tour.pools.map(pool => {
+      const rows = standings(pool), done = tour.matches.filter(m => current(m) && m.pool === pool.id && played(m)).length, total = tour.matches.filter(m => current(m) && m.pool === pool.id).length;
       return `<section class="card">
-        <div class="row-head"><h2>${tour.pools.length > 1 ? pool.id : 'Classement'}</h2><small>${done} / ${total} matchs joués</small></div>
+        <div class="row-head"><h2>${tour.pools.length > 1 ? pool.id : 'Classement'}${phase > 1 ? ` <small>tour ${phase}</small>` : ''}</h2><small>${done} / ${total} matchs joués</small></div>
         <div class="table-wrap"><table class="standings"><thead><tr><th>#</th><th>${solo() ? 'Joueur' : 'Équipe'}</th><th>J</th><th>V</th>${racket() ? '' : '<th>N</th>'}<th>D</th>${racket() ? '<th>Sets</th>' : ''}<th>Pour</th><th>Contre</th><th>Diff.</th><th>Pts</th></tr></thead>
-        <tbody>${rows.map(r => `<tr><td><b>${r.rank}</b></td><td>${pill(r.id)}</td><td>${r.j}</td><td>${r.v}</td>${racket() ? '' : `<td>${r.n}</td>`}<td>${r.d}</td>${racket() ? `<td>${r.sg}-${r.sp}</td>` : ''}<td>${r.pf}</td><td>${r.pc}</td><td>${r.pf - r.pc > 0 ? '+' : ''}${r.pf - r.pc}</td><td><b>${r.pts}</b></td></tr>`).join('')}</tbody></table></div>
+        <tbody>${rows.map(r => `<tr><td><b>${r.rank}</b></td><td>${pill(r.id)} ${arrow(r.id)}</td><td>${r.j}</td><td>${r.v}</td>${racket() ? '' : `<td>${r.n}</td>`}<td>${r.d}</td>${racket() ? `<td>${r.sg}-${r.sp}</td>` : ''}<td>${r.pf}</td><td>${r.pc}</td><td>${r.pf - r.pc > 0 ? '+' : ''}${r.pf - r.pc}</td><td><b>${r.pts}</b></td></tr>`).join('')}</tbody></table></div>
       </section>`;
-    }).join('') + `<p class="hint center">Barème : victoire ${P.V} pts${racket() ? '' : ` · nul ${P.N} pts`} · défaite ${P.D} pt. Départage : ${racket() ? 'sets, puis points' : 'différence de points, puis points marqués'}.</p>`;
+    }).join('') + `<p class="hint center">Barème : victoire ${P.V} pts${racket() ? '' : ` · nul ${P.N} pts`} · défaite ${P.D} pt. Départage : ${racket() ? 'sets, puis points' : 'différence de points, puis points marqués'}.</p>`
+      + (tour.pools.length > 1 ? `<section class="card next-phase">
+        <h2>⬆⬇ Continuer le tournoi</h2>
+        <p class="hint">Nouvelles poules : dans chaque poule, les premiers montent dans la poule du dessus et les derniers descendent. La poule A est la plus forte.</p>
+        <h3>Combien montent et descendent ?</h3>${stepper('upDown', upDown, 0, Math.max(0, Math.floor(minSize / 2)))}
+        <p class="preview">${upDown ? `${upDown === 1 ? 'Le 1ᵉʳ monte, le dernier descend' : `Les ${upDown} premiers montent, les ${upDown} derniers descendent`}` : 'On rejoue les mêmes poules'}</p>
+        ${allDone ? '' : '<p class="warn">Il reste des matchs à jouer dans ce tour : ils resteront sans score.</p>'}
+        <div class="actions"><button type="button" class="primary big" id="nextPhase">Lancer le tour ${phase + 1} →</button></div>
+      </section>` : '');
+    wire(main, (name, value) => { upDown = +value; render(); });
+    $('#nextPhase')?.addEventListener('click', () => {
+      if (!allDone && !confirm('Des matchs de ce tour n’ont pas de score. Lancer quand même le tour suivant ?')) return;
+      nextPhase(upDown); go('matchs'); toast('Tour ' + state.tournament.phase + ' lancé');
+    });
   }
 
   // ----- 5. Fiches élèves -----
@@ -648,6 +794,7 @@
       </div>
       <h3>Matchs du jour</h3>
       ${f.games.length ? `<ul class="games">${f.games.map(g => `<li class="is-${g.o.res}"><span class="res">${{V: 'Gagné', N: 'Nul', D: 'Perdu'}[g.o.res]}</span><span>Rot. ${g.m.slot} · T${g.m.court} · contre <b>${esc(g.other.name)}</b></span><b>${esc(g.score)}</b>${g.mine ? `<small>${g.mine} pt${g.mine > 1 ? 's' : ''} perso</small>` : ''}</li>`).join('')}</ul>` : '<p class="hint">Aucun match joué pour l’instant.</p>'}
+      ${f.phases.length ? `<h3>Tours précédents</h3><ul class="games">${f.phases.map(ph => `<li><span>Tour ${ph.n} · ${ph.pool}</span><b>${nth(ph.rank)} sur ${ph.size}</b>${ph.move ? `<small>${ph.move === 'up' ? '⬆ monte' : '⬇ descend'}</small>` : ''}</li>`).join('')}</ul>` : ''}
       ${Object.values(f.roles).some(x => x.length) ? `<h3>Rôles</h3><p>${[['arbitre', '🟨 Arbitre'], ['marqueur', '📋 Marqueur'], ['coach', '🗣️ Coach']].filter(([k]) => f.roles[k].length).map(([k, l]) => `${l} : rotation ${f.roles[k].join(', ')}`).join('<br>')}</p>` : ''}` : '<p class="hint">Pas dans une équipe aujourd’hui.</p>'}
       ${past.length ? `<h3>Séances précédentes</h3><ul class="games">${past.slice(-8).reverse().map(h => { const t = playerInEntry(h, id); return `<li><span>${dateFr(h.date)}${h.activity ? ' · ' + esc(h.activity) : ''}</span><b>${t.v} V · ${t.n ? t.n + ' N · ' : ''}${t.d} D</b>${h.ranks[id] ? `<small>${nth(+h.ranks[id].split('/')[0])} sur ${h.ranks[id].split('/')[1]}</small>` : ''}</li>`; }).join('')}</ul>
         <p class="hint">Sur ${plural(totals.sessions, 'séance')} : ${totals.v} V · ${totals.n} N · ${totals.d} D${totals.j ? ` · ${Math.round(100 * totals.v / totals.j)} % de victoires` : ''}</p>` : ''}
