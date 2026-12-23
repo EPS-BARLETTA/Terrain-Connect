@@ -50,12 +50,12 @@
 
   // Réglages propres à chaque mode : chacun garde les siens.
   const defaults = sport => sport === 'raquette'
-    ? {sport, format: 'simple', courts: 4, teamSize: 2, mode: 'aleatoire', poolSize: 4, levelPools: true, plan: 'poules', rotations: 6, roles: {arbitre: true, marqueur: false, coach: false}, scoring: 'prof', setsToWin: 1, points: 11, minutes: 8}
-    : {sport, format: 'simple', courts: 2, teamSize: 5, mode: 'aleatoire', poolSize: 4, levelPools: false, plan: 'max', rotations: 6, roles: {arbitre: true, marqueur: false, coach: false}, scoring: 'prof', setsToWin: 1, points: 11, minutes: 6};
+    ? {sport, format: 'simple', courts: 4, teamSize: 2, mode: 'aleatoire', poolSize: 4, levelPools: true, plan: 'poules', rotations: 6, roles: {arbitre: true, marqueur: false, coach: false}, scoring: 'prof', setsToWin: 1, points: 11, minutes: 8, obs: {arbitre: true, coach: true, auto: true}}
+    : {sport, format: 'simple', courts: 2, teamSize: 5, mode: 'aleatoire', poolSize: 4, levelPools: false, plan: 'max', rotations: 6, roles: {arbitre: true, marqueur: false, coach: false}, scoring: 'prof', setsToWin: 1, points: 11, minutes: 6, obs: {arbitre: true, coach: true, auto: true}};
   const fresh = () => ({
     v: 1, step: 'reglages', date: today(), activity: '', manual: '', roster: [], chosen: false, bySport: {},
     settings: {sport: 'collectif', format: 'simple', courts: 2, teamSize: 5, mode: 'aleatoire', poolSize: 4, levelPools: false, plan: 'max', rotations: 6,
-      roles: {arbitre: true, marqueur: false, coach: false}, scoring: 'prof', setsToWin: 1, points: 11, minutes: 6},
+      roles: {arbitre: true, marqueur: false, coach: false}, scoring: 'prof', setsToWin: 1, points: 11, minutes: 6, obs: {arbitre: true, coach: true, auto: true}},
     teams: [], tournament: null, fixed: null, history: [],
   });
 
@@ -240,7 +240,7 @@
     const pools = [{id: 'Tournoi', teams: [...order]}];
     if (solo()) state.teams.forEach(t => Object.assign(t, {bg: '#e8eef5', fg: '#14293e'}));
     state.tournament = {id: uid(), date: state.date, pools, matches: [], slots: 0, phase: 1, phases: [], plan: s.plan,
-      round: 0, done: 0, rounds: s.plan === 'atp' ? 99 : Math.max(1, s.rotations), ladder: order, waiting: null, byes: {}, br: s.plan === 'atp' ? atpStart(order) : null};
+      round: 0, done: 0, rounds: s.plan === 'atp' ? 99 : Math.max(1, s.plan === 'suisse' ? Math.min(s.rotations, order.length - 1) : s.rotations), ladder: order, waiting: null, byes: {}, br: s.plan === 'atp' ? atpStart(order) : null};
     nextRound();
     timer.slot = 1;
   }
@@ -270,8 +270,9 @@
       if (list.length % 2) t.waiting = list.at(-1);
       addRound(pairs);
     } else if (t.plan === 'defi') {
+      // Défis entre voisins, décalés d'une place une rotation sur deux (à deux, on rejoue simplement).
       const pairs = [];
-      for (let i = t.round % 2; i + 1 < ladder.length; i += 2) pairs.push([ladder[i], ladder[i + 1]]);
+      for (let i = ladder.length > 2 ? t.round % 2 : 0; i + 1 < ladder.length; i += 2) pairs.push([ladder[i], ladder[i + 1]]);
       addRound(pairs);
     } else if (t.plan === 'suisse') {
       const table = dynamicRows(), order = t.round ? table.map(r => r.id) : [...ladder], met = new Set(t.matches.map(m => m.a + '|' + m.b).concat(t.matches.map(m => m.b + '|' + m.a)));
@@ -412,9 +413,10 @@
   function champRows() {
     const t = state.tournament, c = state.champ, ids = c?.teams || t.pools[0].teams;
     const rows = ids.map(id => ({id, j: 0, v: 0, n: 0, d: 0, pf: 0, pc: 0, sg: 0, sp: 0, pts: 0}));
-    const add = (a, b, sets) => [[a, 0], [b, 1]].forEach(([id, side]) => { const r = rows.find(x => x.id === id), o = outcome(sets, side, false); if (!r || !o.res) return; r.j++; r[o.res.toLowerCase()]++; r.pf += o.pf; r.pc += o.pc; r.pts += POINTS.collectif[o.res]; });
-    state.history.filter(h => h.champ === c?.id && h.id !== t.id).forEach(h => h.matches.forEach(m => add(m.ta, m.tb, m.s)));
-    t.matches.filter(played).forEach(m => add(m.a, m.b, m.sets));
+    const add = (a, b, sets) => [[a, 0], [b, 1]].forEach(([id, side]) => { const r = rows.find(x => x.id === id), o = outcome(sets, side, false); if (!r || !o.res) return; r.j++; r[o.res.toLowerCase()]++; r.pf += o.pf; r.pc += o.pc; r.pts += matchPoints(mm, side, o.res, 'collectif'); });
+    let mm;
+    state.history.filter(h => h.champ === c?.id && h.id !== t.id).forEach(h => h.matches.forEach(m => { mm = m; add(m.ta, m.tb, m.s); }));
+    t.matches.filter(played).forEach(m => { mm = m; add(m.a, m.b, m.sets); });
     return rows.sort((a, b) => b.pts - a.pts || (b.pf - b.pc) - (a.pf - a.pc) || b.pf - a.pf).map((r, i) => ({...r, rank: i + 1}));
   }
   // Classement complet du jour, du premier au dernier, quel que soit le format.
@@ -594,7 +596,11 @@
   }
   const played = m => m.sets?.length > 0;
   // Barème : collectif V 3, N 2, D 1 ; raquette V 2, D 1 (un match joué rapporte toujours).
-  const POINTS = {collectif: {V: 3, N: 2, D: 1}, raquette: {V: 2, N: 1, D: 1}};
+  // Barème réglable dans les réglages ; par défaut collectif V 3, N 2, D 1 ; raquette V 2, D 1. Forfait : 0.
+  const POINTS_DEFAULT = {collectif: {V: 3, N: 2, D: 1, F: 0}, raquette: {V: 2, N: 1, D: 1, F: 0}};
+  const POINTS = new Proxy({}, {get: (_, sport) => ({...POINTS_DEFAULT[sport] || POINTS_DEFAULT.collectif, ...(state.settings.sport === sport ? state.settings.bareme : {})})});
+  // Points d'un match pour un côté, forfait compris (l'équipe forfait marque 0).
+  const matchPoints = (m, side, res, sport = state.settings.sport) => m.ff === (side ? 'b' : 'a') ? POINTS[sport].F : POINTS[sport][res];
   function standings(pool) {
     if (DYNAMIC.includes(state.tournament?.plan)) return dynamicRows();
     if (state.tournament?.plan === 'championnat') return champRows();
@@ -605,7 +611,7 @@
         const row = rows.find(r => r.id === id), o = outcome(m.sets, side, racket());
         if (!row) return;
         row.j++; row[o.res.toLowerCase()]++; row.pf += o.pf; row.pc += o.pc; row.sg += o.sg; row.sp += o.sp;
-        row.pts += POINTS[state.settings.sport][o.res];
+        row.pts += matchPoints(m, side, o.res);
       });
     }
     return rows.sort((a, b) => b.pts - a.pts || (racket() ? (b.sg - b.sp) - (a.sg - a.sp) : 0) || (b.pf - b.pc) - (a.pf - a.pc) || b.pf - a.pf)
@@ -634,7 +640,8 @@
       if (m.roles.coachA === t.id || m.roles.coachB === t.id) roles.coach.push(m.slot);
     }
     const phases = (tour.phases || []).map(ph => ({n: ph.n, ...ph.ranks[t.id]})).filter(x => x.pool);
-    return {t, pool, row, size: table.length, games, roles, scored, phases};
+    const obs = (tour.obs || []).filter(o => o.ids.includes(id)).map(o => ({...o, m: tour.matches.find(x => x.id === o.m)}));
+    return {t, pool, row, size: table.length, games, roles, scored, phases, obs};
   }
 
   // ---------- Envoi au carnet ----------
@@ -644,7 +651,7 @@
     let n = 0;
     for (const p of players()) {
       const f = sheet(p.id);
-      if (!f || (!f.games.length && !Object.values(f.roles).some(x => x.length))) continue;
+      if (!f || (!f.games.length && !Object.values(f.roles).some(x => x.length) && !f.obs.length)) continue;
       const r = f.row || {v: 0, n: 0, d: 0, pf: 0, pc: 0, sg: 0, sp: 0, rank: '–'};
       const vnd = `${r.v} V / ${r.n ? r.n + ' N / ' : ''}${r.d} D`;
       const where = state.tournament.plan === 'championnat' ? ' au championnat' : '';
@@ -662,6 +669,8 @@
       const plan = state.tournament.plan || 'poules';
       f.phases.forEach(ph => details.push({group: plan === 'poules' ? 'Tours' : 'Phase de poules', label: plan === 'poules' ? 'Tour ' + ph.n : ph.pool, value: `${plan === 'poules' ? ph.pool + ' · ' : ''}${nth(ph.rank)} sur ${ph.size}${ph.move === 'up' ? ' · monte' : ph.move === 'down' ? ' · descend' : ''}`}));
       if (f.phases.length && plan === 'poules') badges.splice(1, 0, `Tour ${state.tournament.phase} · ${f.pool.id}`);
+      f.obs.forEach(o => details.push({group: 'Fiches d’observation', label: `${obsTpl(o.kind).title} · rot. ${o.m?.slot || '?'}`, value: ObsForm.summary(obsTpl(o.kind), o.d).slice(0, 120)}));
+      if (f.obs.some(o => o.kind === 'auto')) badges.push('Auto-analyse ✓');
       Carnet.result(p.id, summary.slice(0, 300), {badges: badges.slice(0, 6).map(b => b.slice(0, 40)), details: details.slice(0, 40)});
       n++;
     }
@@ -681,7 +690,7 @@
     tour.matches.forEach(m => Object.entries(m.roles).forEach(([k, tid]) => team(tid)?.ids.forEach(id => { const kind = k.startsWith('coach') ? 'coach' : k; (roles[id] = roles[id] || {})[kind] = (roles[id][kind] || 0) + 1; })));
     const entry = {id: tour.id, date: tour.date, activity: state.activity, sport: state.settings.sport, format: racket() ? state.settings.format : '',
       teams: state.teams.map(t => ({name: t.name, bg: t.bg, ids: t.ids})),
-      matches: done.map(m => ({a: team(m.a)?.ids || [], b: team(m.b)?.ids || [], an: team(m.a)?.name, bn: team(m.b)?.name, ta: m.a, tb: m.b, s: m.sets, p: m.players || {}})), ranks, roles, ...(tour.champ ? {champ: tour.champ} : {})};
+      matches: done.map(m => ({a: team(m.a)?.ids || [], b: team(m.b)?.ids || [], an: team(m.a)?.name, bn: team(m.b)?.name, ta: m.a, tb: m.b, s: m.sets, p: m.players || {}, ...(m.ff ? {ff: m.ff} : {})})), ranks, roles, ...(tour.champ ? {champ: tour.champ} : {})};
     state.history = [...others, entry].sort((a, b) => a.date.localeCompare(b.date)).slice(-80);
   }
 
@@ -773,12 +782,22 @@
         <div class="toggles">
           ${[['arbitre', '🟨 Arbitre'], ['marqueur', '📋 Marqueur'], ['coach', '🗣️ Coach']].map(([k, label]) => `<label class="toggle"><input type="checkbox" data-role="${k}" ${s.roles[k] ? 'checked' : ''}><span>${label}</span></label>`).join('')}
         </div>
+        <h3>Fiches d’observation des élèves</h3>
+        <div class="toggles">${[['arbitre', '🟨 Fiche arbitre'], ['coach', '🗣️ Fiche coach'], ['auto', '🪞 Auto-analyse']].map(([k, label]) => `<label class="toggle"><input type="checkbox" data-obs="${k}" ${s.obs?.[k] ? 'checked' : ''}><span>${label}</span></label>`).join('')}</div>
+        <p class="hint">Les élèves les remplissent après chaque match, sur ton iPad ou sur le leur avec un QR code. Tu les récupères en scannant, elles vont dans leur fiche et dans le carnet.${s.obs?.arbitre || s.obs?.coach ? ' Les fiches arbitre et coach demandent que ces rôles soient actifs.' : ''}</p>
+        <button type="button" class="ghost" id="obsCustom">✎ Personnaliser les fiches</button>
         <h3>Qui note les scores ?</h3>
         ${seg('scoring', s.scoring, [['prof', '👤 Le prof'], ['eleves', '📱 Les élèves', 'fiche de marque avec QR code']])}
+      </section>
+      <section class="card">
+        <h2>Le barème</h2>
+        <p class="hint">Points gagnés au classement pour chaque match. Un match joué rapporte toujours plus qu’un forfait.</p>
+        <div class="bareme">${[['V', 'Victoire'], ...(racket() ? [] : [['N', 'Nul']]), ['D', 'Défaite'], ['F', 'Forfait']].map(([k, label]) => `<div><h3>${label}</h3>${stepper('bareme.' + k, POINTS[s.sport][k], 0, 10)}</div>`).join('')}</div>
       </section>
       <div class="actions"><button type="button" class="primary big" id="toTeams" ${n < 2 ? 'disabled' : ''}>${state.teams.length ? 'Voir les équipes →' : (solo() ? 'Préparer les poules →' : 'Former les équipes →')}</button></div>`;
     wire(main, (name, value) => {
       const shape = () => JSON.stringify([s.sport, s.format, s.teamSize, s.mode]), before = shape(), old = s[name];
+      if (name.startsWith('bareme.')) { s.bareme = {...POINTS[s.sport], ...s.bareme, [name.slice(7)]: +value}; save(); return render(); }
       setPath(s, name, ['courts', 'teamSize', 'minutes', 'setsToWin', 'points'].includes(name) ? +value : value);
       if (shape() !== before && state.teams.length) {
         // Les équipes changent : un tournoi commencé reste dans le suivi et dans les fiches.
@@ -788,6 +807,8 @@
       save(); render();
     });
     main.querySelectorAll('[data-role]').forEach(c => c.onchange = () => { s.roles[c.dataset.role] = c.checked; save(); render(); });
+    main.querySelectorAll('[data-obs]').forEach(c => c.onchange = () => { s.obs = {...s.obs, [c.dataset.obs]: c.checked}; save(); render(); });
+    $('#obsCustom')?.addEventListener('click', obsCustomDialog);
     $('#switchMode').onclick = () => { if (switchSport(racket() ? 'collectif' : 'raquette')) { save(); render(); } };
     $('#fitCourts')?.addEventListener('click', () => { s.teamSize = Math.ceil(n / (2 * s.courts)); state.teams = []; state.tournament = null; save(); render(); });
     $('#manualUse')?.addEventListener('click', () => { useManual($('#manual').value); state.teams = []; state.tournament = null; save(); render(); toast(plural(players().length, 'joueur') + ' prêt' + (players().length > 1 ? 's' : '')); });
@@ -810,6 +831,7 @@
             <header><span>${esc(t.name)}</span><small>${t.ids.length}</small>${solo() ? '' : `<button type="button" class="paint" data-paint="${t.id}" aria-label="Changer la couleur de ${esc(t.name)}">🎨</button>`}</header>
             ${solo() ? '' : `<ul>${t.ids.map(id => `<li><button type="button" class="member" data-id="${id}" aria-pressed="${picked === id}">${face(id)}<span>${esc(nameOf(id))}</span></button></li>`).join('')}</ul>`}
           </article>`).join('')}</div>
+        ${(() => { const placed = new Set(state.teams.flatMap(t => t.ids)), late = players().filter(p => !placed.has(p.id)); return late.length ? `<div class="late"><h3>Sans équipe · ${late.length}</h3><p class="hint">Arrivé${late.length > 1 ? 's' : ''} après la formation des équipes : touche un élève, puis son équipe${solo() ? '' : ''}.</p>${late.map(p => `<button type="button" class="member" data-id="${p.id}" aria-pressed="${picked === p.id}">${face(p.id)}<span>${esc(p.name)}</span></button>`).join('')}${solo() ? '<button type="button" class="ghost" id="addLate">Ajouter comme joueurs</button>' : ''}</div>` : ''; })()}
         ${embedded && !solo() ? '<button type="button" class="ghost" id="keepGroups">👥 Garder ces équipes dans le carnet</button>' : ''}
       </section>
       <section class="card">
@@ -845,12 +867,14 @@
     main.querySelectorAll('.team').forEach(card => card.onclick = () => {
       if (!picked) return;
       const from = teamOf(picked), to = team(card.dataset.team);
-      if (from && to && from !== to) {
-        from.ids = from.ids.filter(id => id !== picked); to.ids.push(picked);
+      if (to && from !== to) {
+        if (from) from.ids = from.ids.filter(id => id !== picked);
+        to.ids.push(picked);
         if (s.mode === 'competition' && state.fixed) state.fixed.teams = state.teams.map(t => ({...t, ids: [...t.ids]}));
       }
       picked = null; save(); render();
     });
+    $('#addLate')?.addEventListener('click', () => { const placed = new Set(state.teams.flatMap(t => t.ids)); players().filter(p => !placed.has(p.id)).forEach(p => state.teams.push({id: 't' + p.id, name: p.name, bg: '#e8eef5', fg: '#14293e', ids: [p.id]})); save(); render(); });
     $('#keepGroups')?.addEventListener('click', () => Carnet.saveGroups(state.teams.map(t => ({name: t.name, students: t.ids}))).then(() => toast('Équipes gardées dans le carnet'), e => toast(e.message)));
     $('#toMatches')?.addEventListener('click', () => go('matchs'));
     $('#build').onclick = () => {
@@ -864,9 +888,11 @@
   function champSetup() {
     const s = state.settings, n = state.teams.length, total = n % 2 ? n : n - 1, c = state.champ, ids = state.teams.map(t => t.id);
     const same = c && c.teams.length === ids.length && c.teams.every(id => ids.includes(id));
-    const done = same ? Math.min(c.next, c.rounds.length) : 0, from = state.tournament?.champ === c?.id && state.tournament?.date === state.date ? state.tournament.champFrom : done;
-    return `<h3>Journées à jouer aujourd’hui</h3>${stepper('rotations', s.rotations, 1, 30)}
-      <p class="preview">${plural(n, 'équipe')} → ${plural(total, 'journée')} pour que chacune rencontre toutes les autres · ${plural(Math.floor(n / 2), 'match')} par journée${n % 2 ? ' · 1 équipe au repos à chaque journée' : ''}${same ? ` · déjà ${plural(from % total || (from && from >= total ? total : 0), 'journée')} jouée${from > 1 ? 's' : ''}` : ''}</p>
+    const done = same ? Math.min(c.next, c.rounds.length) : 0, from = c && state.tournament?.champ === c.id && state.tournament?.date === state.date ? (state.tournament.champFrom ?? done) : done;
+    const left = total - (from % total), leg = Math.floor(from / total);
+    if (s.rotations > left) s.rotations = left;
+    return `<h3>Journées à jouer aujourd’hui</h3>${stepper('rotations', Math.min(s.rotations, left), 1, left)}
+      <p class="preview">${plural(n, 'équipe')} → ${plural(total, 'journée')} ${leg ? '(matchs retour)' : 'aller'} · ${plural(Math.floor(n / 2), 'match')} par journée${n % 2 ? ' · 1 équipe au repos à chaque journée' : ''} · ${from % total ? `déjà ${plural(from % total, 'journée')} jouée${from % total > 1 ? 's' : ''}, ` : ''}aujourd’hui journée${Math.min(s.rotations, left) > 1 ? 's' : ''} ${from % total + 1}${Math.min(s.rotations, left) > 1 ? ' à ' + (from % total + Math.min(s.rotations, left)) : ''}</p>
       <p class="hint">Les équipes du championnat restent les mêmes à chaque séance (mode compétition). Le classement s’additionne d’une séance à l’autre.</p>
       ${same ? '<button type="button" class="ghost" id="newChamp">Recommencer un nouveau championnat</button>' : ''}`;
   }
@@ -877,8 +903,11 @@
       return `<label class="toggle wide"><input type="checkbox" id="levelStart" ${s.levelPools ? 'checked' : ''}><span>Têtes de série selon le niveau <small>d’après les séances passées ; sinon tirage au sort</small></span></label>
         <p class="preview">Tableau de ${size} · ${byes ? plural(byes, 'exempt') + ' au 1ᵉʳ tour · ' : ''}${plural(rounds, 'tour')} jusqu’à la finale · les perdants du 1ᵉʳ match jouent la consolante</p>`;
     }
-    const pairs = Math.floor((s.plan === 'defi' ? n : n) / 2), wait = n % 2, perRot = Math.ceil(pairs / courts);
-    return `<h3>Nombre de ${s.plan === 'suisse' ? 'rondes' : 'rotations'}</h3>${stepper('rotations', s.rotations, 1, 30)}
+    const pairs = Math.floor(n / 2), wait = n % 2, perRot = Math.ceil(pairs / courts), advice = Math.ceil(Math.log2(Math.max(2, n))) + 1;
+    const max = s.plan === 'suisse' ? Math.max(1, n - 1) : 30;
+    if (s.rotations > max) s.rotations = max;
+    return `<h3>Nombre de ${s.plan === 'suisse' ? 'rondes' : 'rotations'}</h3>${stepper('rotations', s.rotations, 1, max)}
+      ${s.plan === 'suisse' ? `<p class="hint">Conseillé : ${plural(Math.min(advice, max), 'ronde')} pour ${n} ${who}s. Au-delà, il devient difficile d’éviter de rejouer le même adversaire.</p>` : ''}
       <label class="toggle wide"><input type="checkbox" id="levelStart" ${s.levelPools ? 'checked' : ''}><span>${s.plan === 'suisse' ? 'Premier tour' : 'Ordre de départ'} selon le niveau <small>d’après les séances passées ; sinon tirage au sort</small></span></label>
       <p class="preview">${plural(pairs, 'match')} par ${s.plan === 'suisse' ? 'ronde' : 'rotation'}${wait ? ` · 1 ${who} ${s.plan === 'suisse' ? 'exempt' : 'en attente'} à chaque fois` : ''}${perRot > 1 ? ` · ${plural(courts, 'terrain')} : chaque ${s.plan === 'suisse' ? 'ronde' : 'rotation'} se joue en ${perRot} fois` : ''}</p>
       ${s.plan === 'montee' && pairs > courts ? `<p class="warn">Il faut ${pairs} terrains pour que tout le monde joue en même temps. Avec ${plural(courts, 'terrain')}, les niveaux se jouent les uns après les autres.</p>` : ''}`;
@@ -944,6 +973,7 @@
     main.querySelectorAll('[data-slot],[data-goto]').forEach(b => b.onclick = () => { timer.slot = +(b.dataset.slot || b.dataset.goto); resetClock(); render(); });
     main.querySelectorAll('[data-score]').forEach(b => b.onclick = () => scoreDialog(b.dataset.score));
     main.querySelectorAll('[data-qr]').forEach(b => b.onclick = e => { e.stopPropagation(); qrDialog(b.dataset.qr); });
+    main.querySelectorAll('[data-obsm]').forEach(b => b.onclick = e => { e.stopPropagation(); obsDialog(b.dataset.obsm); });
     $('#scan')?.addEventListener('click', scanDialog);
     $('#toStandings')?.addEventListener('click', () => go('classement'));
     $('#oneMore')?.addEventListener('click', () => { tour.rounds++; nextRound(); save(); render(); });
@@ -959,9 +989,9 @@
     const o = played(m) ? outcome(m.sets, 0, racket()) : null;
     return `<article class="match ${big ? 'is-big' : ''} ${played(m) ? 'is-played' : ''}">
       <div class="match-head"><span class="court">Terrain ${m.court}</span>${state.tournament.pools.length > 1 ? `<span class="pool">${m.pool}</span>` : ''}${m.stage ? `<span class="pool ${m.draw === 'cons' ? 'is-cons' : ''}">${esc(m.stage)}</span>` : ''}</div>
-      <div class="versus">${pill(m.a, o?.res === 'V' ? 'is-win' : '')}<b class="score">${played(m) ? esc(scoreText(m.sets)) : 'contre'}</b>${pill(m.b, o?.res === 'D' ? 'is-win' : '')}</div>
+      <div class="versus">${pill(m.a, o?.res === 'V' ? 'is-win' : '')}<b class="score">${played(m) ? esc(scoreText(m.sets)) + (m.ff ? '<small class="ff">forfait</small>' : '') : 'contre'}</b>${pill(m.b, o?.res === 'D' ? 'is-win' : '')}</div>
       ${roleLine ? `<p class="roles">${roleLine}</p>` : ''}
-      <div class="match-actions"><button type="button" data-score="${m.id}" class="${played(m) ? 'ghost' : 'primary'}">${played(m) ? '✎ Corriger' : '✓ Score'}</button>${s.scoring === 'eleves' ? `<button type="button" class="ghost" data-qr="${m.id}">QR fiche</button>` : ''}</div>
+      <div class="match-actions"><button type="button" data-score="${m.id}" class="${played(m) ? 'ghost' : 'primary'}">${played(m) ? '✎ Corriger' : '✓ Score'}</button>${s.scoring === 'eleves' ? `<button type="button" class="ghost" data-qr="${m.id}">QR fiche</button>` : ''}${obsFor(m).length ? `<button type="button" class="ghost" data-obsm="${m.id}">📝 Fiches ${obsDone(m)}/${obsFor(m).length}</button>` : ''}</div>
     </article>`;
   }
 
@@ -1005,13 +1035,20 @@
       </div>`).join('')}
       ${racket() && sets.length < s.setsToWin * 2 - 1 ? '<button type="button" class="ghost" id="addSet">+ Ajouter un set</button>' : ''}
       ${racket() && sets.length > 1 ? '<button type="button" class="ghost" id="dropSet">− Retirer le dernier set</button>' : ''}
+      <div class="forfeit"><span>Forfait :</span><button type="button" class="ghost" data-ff="a">${esc(team(m.a)?.name)}</button><button type="button" class="ghost" data-ff="b">${esc(team(m.b)?.name)}</button></div>
       <div class="actions tight">${played(m) ? '<button type="button" class="ghost danger" id="clear">Pas encore joué</button>' : ''}<button type="button" class="ghost" data-close>Annuler</button><button type="button" class="primary" id="ok">Enregistrer</button></div>`, d => {
       const sync = () => d.querySelectorAll('input[data-set]').forEach(inp => { sets[+inp.dataset.set][+inp.dataset.side] = Math.max(0, Math.min(999, parseInt(inp.value, 10) || 0)); });
       d.querySelectorAll('button[data-d]').forEach(b => b.onclick = () => { sync(); const x = sets[+b.dataset.set]; x[+b.dataset.side] = Math.max(0, x[+b.dataset.side] + +b.dataset.d); draw(); });
       $('#addSet', d)?.addEventListener('click', () => { sync(); sets.push([0, 0]); draw(); });
       $('#dropSet', d)?.addEventListener('click', () => { sync(); sets.pop(); draw(); });
       $('#clear', d)?.addEventListener('click', () => { m.sets = []; m.players = {}; dialog.close(); save(); render(); });
-      $('#ok', d).onclick = () => { sync(); m.sets = sets; dialog.close(); if (!advance()) toast('Score enregistré'); save(); render(); };
+      $('#ok', d).onclick = () => { sync(); m.sets = sets; delete m.ff; dialog.close(); if (!advance()) toast('Score enregistré'); save(); render(); };
+      // Forfait : l'autre côté gagne sur le score le plus simple (raquette : chaque set gagné ; collectif : 3–0).
+      d.querySelectorAll('[data-ff]').forEach(b => b.onclick = () => {
+        const lose = b.dataset.ff === 'a' ? 0 : 1, win = racket() ? s.points : 3;
+        m.sets = Array.from({length: racket() ? s.setsToWin : 1}, () => lose ? [win, 0] : [0, win]); m.ff = b.dataset.ff;
+        dialog.close(); if (!advance()) toast('Forfait noté'); save(); render();
+      });
     });
     draw();
   }
@@ -1041,6 +1078,7 @@
     });
   }
   function importSheet(text) {
+    if (/^TC1O\./.test(text)) { let r; try { r = JSON.parse(unb64(text.slice(5))); } catch { return 'Code illisible. Recommence le scan.'; } return importObs(r); }
     if (!/^TC1\./.test(text)) return 'Ce code n’est pas une fiche TerrainConnect.';
     let r;
     try { r = JSON.parse(unb64(text.slice(4))); } catch { return 'Code illisible. Recommence le scan.'; }
@@ -1082,7 +1120,7 @@
             last = code.data;
             const res = importSheet(code.data);
             if (typeof res === 'string') msg.textContent = '⚠️ ' + res;
-            else { msg.textContent = `✓ Terrain ${res.m.court} : ${team(res.m.a).name} ${scoreText(res.m.sets)} ${team(res.m.b).name}`; beep(); render(); }
+            else { msg.textContent = res.obs ? `✓ ${res.obs}` : `✓ Terrain ${res.m.court} : ${team(res.m.a).name} ${scoreText(res.m.sets)} ${team(res.m.b).name}`; beep(); render(); }
           }
         }
         setTimeout(() => requestAnimationFrame(tick), 180);
@@ -1092,7 +1130,16 @@
   }
 
   // ----- 4. Classement -----
-  let upDown = 1;
+  let upDown = 1, poolEdit = false, poolPick = null;
+  // Modifier les poules tant qu'aucun match du tour n'est joué : une équipe change de poule, le planning se refait.
+  function regeneratePhase() {
+    const t = state.tournament, phase = t.phase || 1, keep = t.matches.filter(m => (m.phase || 1) !== phase);
+    const start = keep.reduce((a, m) => Math.max(a, m.slot), 0), seen = {};
+    keep.forEach(m => Object.entries(m.roles).forEach(([kind, id]) => { if (!id) return; const k = kind.startsWith('coach') ? 'coach' : kind; (seen[id] = seen[id] || {})[k] = (seen[id][k] || 0) + 1; }));
+    const slots = poolSlots(t.pools.filter(p => p.teams.length > 1));
+    t.matches = [...keep, ...makeMatches(slots, t.pools, start, phase, seen, keep.length)];
+    t.slots = start + slots.length; timer.slot = start + 1;
+  }
   function renderStandings() {
     const tour = state.tournament, P = POINTS[state.settings.sport], phase = tour.phase || 1, last = tour.phases?.at(-1)?.ranks || {};
     const current = m => (m.phase || 1) === phase, allDone = tour.matches.filter(current).every(played), minSize = Math.min(...tour.pools.map(p => p.teams.length));
@@ -1114,10 +1161,14 @@
         ${groupsDone ? '' : '<p class="warn">Il reste des matchs de groupe à jouer.</p>'}
         <div class="actions"><button type="button" class="primary big" id="final">Lancer la phase finale →</button></div></section>` : '';
     const champHead = plan === 'championnat' ? `<p class="phase-title">📅 Championnat · ${(() => { const days = [...new Set(tour.matches.map(m => m.stage))]; return days.length ? days[0] + (days.length > 1 ? ' à ' + days.at(-1).replace('Journée ', '') : '') : ''; })()} aujourd’hui · classement cumulé du cycle</p>` : '';
-    main.innerHTML = champHead + (tour.cls ? general : '') + nextStep + (phase > 1 && plan === 'poules' ? `<p class="phase-title">Tour ${phase}</p>` : '') + tour.pools.map(pool => {
+    const editable = POOLED.includes(plan) && tour.pools.length > 1 && !tour.cls && !tour.matches.some(m => (m.phase || 1) === phase && played(m));
+    const editBar = editable ? `<div class="actions"><button type="button" class="${poolEdit ? 'primary' : 'ghost'}" id="poolEdit">${poolEdit ? '✓ Terminer la modification des poules' : '✎ Modifier les poules'}</button></div>${poolEdit ? '<p class="hint center">Touche une équipe, puis « Mettre ici » sur sa nouvelle poule. Les matchs se refont tout seuls.</p>' : ''}` : '';
+    if (!editable) poolEdit = false;
+    main.innerHTML = champHead + editBar + (tour.cls ? general : '') + nextStep + (phase > 1 && plan === 'poules' ? `<p class="phase-title">Tour ${phase}</p>` : '') + tour.pools.map(pool => {
       const rows = standings(pool), done = tour.matches.filter(m => current(m) && m.pool === pool.id && played(m)).length, total = tour.matches.filter(m => current(m) && m.pool === pool.id).length;
-      return `<section class="card">
-        <div class="row-head"><h2>${tour.pools.length > 1 ? pool.id : 'Classement'}${phase > 1 ? ` <small>tour ${phase}</small>` : ''}</h2><small>${done} / ${total} matchs joués</small></div>
+      return `<section class="card ${poolEdit ? 'is-editing' : ''}" data-pool="${esc(pool.id)}">
+        <div class="row-head"><h2>${tour.pools.length > 1 ? pool.id : 'Classement'}${phase > 1 ? ` <small>tour ${phase}</small>` : ''}</h2>${poolEdit ? (poolPick && !pool.teams.includes(poolPick) ? '<button type="button" class="primary" data-drop>Mettre ici</button>' : '') : `<small>${done} / ${total} matchs joués</small>`}</div>
+        ${poolEdit ? `<div class="pool-edit">${pool.teams.map(id => `<button type="button" data-pick="${id}" aria-pressed="${poolPick === id}">${pill(id)}</button>`).join('')}</div>` : ''}
         ${DYNAMIC.includes(tour.plan) ? `<p class="explain small">${FORMATS[tour.plan][0]} · ${FORMATS[tour.plan][1]}</p>` : ''}
         <div class="table-wrap"><table class="standings"><thead><tr><th>#</th><th>${solo() ? 'Joueur' : 'Équipe'}</th>${DYNAMIC.includes(tour.plan) ? '<th>Position</th>' : ''}<th>J</th><th>V</th>${racket() ? '' : '<th>N</th>'}<th>D</th>${racket() ? '<th>Sets</th>' : ''}<th>Pour</th><th>Contre</th><th>Diff.</th><th>Pts</th></tr></thead>
         <tbody>${rows.map(r => `<tr><td><b>${r.rank}</b></td><td>${pill(r.id)} ${arrow(r.id)}</td>${DYNAMIC.includes(tour.plan) ? `<td class="info">${esc(r.info || '')}</td>` : ''}<td>${r.j}</td><td>${r.v}</td>${racket() ? '' : `<td>${r.n}</td>`}<td>${r.d}</td>${racket() ? `<td>${r.sg}-${r.sp}</td>` : ''}<td>${r.pf}</td><td>${r.pc}</td><td>${r.pf - r.pc > 0 ? '+' : ''}${r.pf - r.pc}</td><td><b>${r.pts}</b></td></tr>`).join('')}</tbody></table></div>
@@ -1132,6 +1183,14 @@
         <div class="actions"><button type="button" class="primary big" id="nextPhase">Lancer le tour ${phase + 1} →</button></div>
       </section>` : '');
     wire(main, (name, value) => { upDown = +value; render(); });
+    $('#poolEdit')?.addEventListener('click', () => { poolEdit = !poolEdit; poolPick = null; render(); });
+    main.querySelectorAll('[data-pick]').forEach(b => b.onclick = () => { poolPick = poolPick === b.dataset.pick ? null : b.dataset.pick; render(); });
+    main.querySelectorAll('[data-drop]').forEach(b => b.onclick = () => {
+      const to = tour.pools.find(p => p.id === b.closest('[data-pool]').dataset.pool), from = tour.pools.find(p => p.teams.includes(poolPick));
+      if (!to || !from || from.teams.length <= 2) { toast('Une poule doit garder au moins 2 équipes.'); return; }
+      from.teams = from.teams.filter(id => id !== poolPick); to.teams.push(poolPick); poolPick = null;
+      regeneratePhase(); save(); render(); toast('Poules modifiées · matchs refaits');
+    });
     $('#placement')?.addEventListener('click', () => { if (!groupsDone && !confirm('Des matchs de poule n’ont pas de score. Lancer quand même ?')) return; startPlacement(); save(); go('matchs'); toast('Matchs de classement prêts'); });
     $('#final')?.addEventListener('click', () => { if (!groupsDone && !confirm('Des matchs de groupe n’ont pas de score. Lancer quand même ?')) return; startFinal(); save(); go('matchs'); toast('Phase finale prête'); });
     $('#nextPhase')?.addEventListener('click', () => {
@@ -1146,16 +1205,115 @@
     main.innerHTML = `<section class="card">
       <div class="row-head"><h2>Fiches élèves</h2>${embedded ? `<small class="sent">${sentAt ? '✓ Envoyées au carnet à ' + sentAt : 'Envoi automatique au carnet'}</small>` : ''}</div>
       <p class="hint">Le résultat de l’équipe devient le résultat de chaque élève, avec ses rôles${state.settings.scoring === 'eleves' ? ' et ses points marqués' : ''}.</p>
+      ${obsKinds().length ? obsRecap(list) : ''}
       <div class="people">${list.map(p => { const f = sheet(p.id), r = f?.row; return `<button type="button" class="person" data-id="${p.id}" style="--bg:${f?.t.bg || '#ccc'}">
         ${face(p.id, 'big')}<b>${esc(p.name)}</b><small>${r && r.j ? `${r.v} V · ${racket() ? '' : r.n + ' N · '}${r.d} D` : 'Pas encore joué'}</small></button>`; }).join('')}</div>
     </section>`;
-    main.querySelectorAll('.person').forEach(b => b.onclick = () => personDialog(b.dataset.id));
+    main.querySelectorAll('.person, .obs-recap tr[data-id]').forEach(b => b.onclick = () => personDialog(b.dataset.id));
+    $('#scanObs')?.addEventListener('click', scanDialog);
+  }
+  // ---------- Fiches d'observation (arbitre, coach, auto-analyse) ----------
+  const obsTpl = kind => ObsForm.template(state.settings.sport, kind, state.settings.obsTpl?.[kind]);
+  const obsKinds = () => ['arbitre', 'coach', 'auto'].filter(k => state.settings.obs?.[k]);
+  // Fiches possibles pour un match : arbitre et coach si ces rôles sont tenus, auto-analyse pour chaque côté.
+  function obsFor(m) {
+    const o = state.settings.obs || {}, list = [];
+    if (o.arbitre && m.roles.arbitre) list.push({kind: 'arbitre', side: '', who: m.roles.arbitre});
+    if (o.coach && m.roles.coachA) list.push({kind: 'coach', side: 'a', who: m.roles.coachA, about: m.a});
+    if (o.coach && m.roles.coachB) list.push({kind: 'coach', side: 'b', who: m.roles.coachB, about: m.b});
+    if (o.auto) list.push({kind: 'auto', side: 'a', who: m.a}, {kind: 'auto', side: 'b', who: m.b});
+    return list;
+  }
+  const obsGot = (m, f) => (state.tournament.obs || []).filter(o => o.m === m.id && o.kind === f.kind && o.side === f.side);
+  const obsDone = m => obsFor(m).filter(f => obsGot(m, f).length).length;
+  function obsPayload(m, f) {
+    const ids = team(f.who)?.ids || [], side = t => t ? {n: t.name, c: t.bg, f: t.fg} : null;
+    m.obsWho = {...m.obsWho, [f.kind + f.side]: [...ids]};
+    return {v: 1, o: 1, k: state.tournament.id, m: m.id, kind: f.kind, side: f.side, sp: racket() ? 'r' : 'c',
+      ctx: {tr: m.court, ro: m.slot, a: side(team(m.a)), b: side(team(m.b))}, who: ids.map(nameOf), about: f.about ? side(team(f.about)) : null,
+      ...(state.settings.obsTpl?.[f.kind] ? {tpl: state.settings.obsTpl[f.kind]} : {})};
+  }
+  function obsDialog(matchId) {
+    const m = state.tournament.matches.find(x => x.id === matchId), forms = obsFor(m);
+    const label = f => f.kind === 'arbitre' ? '🟨 Fiche arbitre · ' + esc(team(f.who)?.name) : f.kind === 'coach' ? '🗣️ Fiche coach · ' + esc(team(f.who)?.name) + ' observe ' + esc(team(f.about)?.name) : '🪞 Auto-analyse · ' + esc(team(f.who)?.name);
+    openDialog(`<h2>Fiches d’observation · Terrain ${m.court}, rotation ${m.slot}</h2>
+      <p class="hint">« Remplir ici » : l’élève remplit sur ton iPad. « QR » : il scanne avec son appareil, puis te montre le code du résultat que tu scannes avec « 📷 Scanner ».</p>
+      <div class="obs-list">${forms.map((f, i) => { const got = obsGot(m, f); return `<div class="obs-row ${got.length ? 'is-done' : ''}"><span>${label(f)}${got.length ? `<small>✓ ${got.length} fiche${got.length > 1 ? 's' : ''} reçue${got.length > 1 ? 's' : ''}</small>` : ''}</span><button type="button" class="primary" data-fill="${i}">Remplir ici</button><button type="button" class="ghost" data-oqr="${i}">QR</button></div>`; }).join('')}</div>
+      ${(state.settings.obs?.arbitre && !m.roles.arbitre) || (state.settings.obs?.coach && !m.roles.coachA) ? '<p class="hint">Pour les fiches arbitre et coach, active ces rôles dans les réglages et garde une équipe au repos.</p>' : ''}
+      <div class="actions tight"><button type="button" class="ghost" id="obsScan">📷 Scanner une fiche</button><button type="button" class="primary" data-close>Fermer</button></div>`, d => {
+      d.querySelectorAll('[data-fill]').forEach(b => b.onclick = () => {
+        const f = forms[+b.dataset.fill], p = obsPayload(m, f);
+        p.tpl = ObsForm.template(p.sp, p.kind, p.tpl);
+        openDialog('<div id="obsHere" class="obs-form"></div><div class="actions tight"><button type="button" class="ghost" id="obsBack">← Retour</button></div>', dd => {
+          ObsForm.render($('#obsHere', dd), p, res => { const r = importObs({k: p.k, m: p.m, kind: p.kind, side: p.side, e: res.e}); toast(typeof r === 'string' ? r : '✓ ' + r.obs); obsDialog(matchId); render(); });
+          $('#obsBack', dd).onclick = () => obsDialog(matchId);
+        });
+      });
+      d.querySelectorAll('[data-oqr]').forEach(b => b.onclick = () => {
+        const f = forms[+b.dataset.oqr], url = new URL('observe.html', location.href).href.split('#')[0] + '#' + b64(JSON.stringify(obsPayload(m, f)));
+        save();
+        openDialog(`<h2>${label(f)}</h2><p class="hint">L’élève scanne ce code avec l’appareil photo de son iPad ou de son téléphone.</p><div class="qr">${qrSvg(url)}</div>
+          <div class="actions tight"><button type="button" class="ghost" id="obsOpen">Ouvrir sur cet appareil</button><button type="button" class="ghost" id="obsBack2">← Retour</button></div>`, dd => {
+          $('#obsOpen', dd).onclick = () => window.open(url, '_blank', 'noopener');
+          $('#obsBack2', dd).onclick = () => obsDialog(matchId);
+        });
+      });
+      $('#obsScan', d).onclick = scanDialog;
+    });
+  }
+  // Range une fiche reçue (scan ou saisie sur l'iPad). Une nouvelle fiche remplace l'ancienne pour les mêmes élèves.
+  function importObs(r) {
+    const t = state.tournament;
+    if (!t || r.k !== t.id) return 'Cette fiche vient d’un autre tournoi.';
+    const m = t.matches.find(x => x.id === r.m), f = m && obsFor(m).find(x => x.kind === r.kind && x.side === (r.side || ''));
+    if (!m || !f) return 'Fiche introuvable pour ce match.';
+    const who = m.obsWho?.[r.kind + (r.side || '')] || team(f.who)?.ids || [];
+    t.obs = t.obs || [];
+    let n = 0;
+    for (const e of (r.e || []).slice(0, 12)) {
+      const ids = [...new Set((e.w || []).map(i => who[+i]).filter(Boolean))];
+      if (!ids.length) continue;
+      const clean = {c: (e.c || []).slice(0, 12).map(x => Math.max(0, Math.min(99, +x || 0))), r: (e.r || []).slice(0, 12).map(x => [-1, 0, 1, 2].includes(+x) ? +x : -1),
+        s: Math.max(0, Math.min(5, +e.s || 0)), ch: (e.ch || []).slice(0, 2).map(x => +x).filter(x => x >= 0), t: String(e.t || '').slice(0, 120)};
+      t.obs = t.obs.filter(o => !(o.m === m.id && o.kind === r.kind && o.side === (r.side || '') && (r.kind !== 'auto' || o.ids.some(id => ids.includes(id)))));
+      t.obs.push({m: m.id, kind: r.kind, side: r.side || '', ids, team: f.who, about: f.about || null, d: clean, at: new Date().toISOString().slice(0, 16)});
+      n++;
+    }
+    if (!n) return 'Aucun élève choisi sur la fiche.';
+    save();
+    return {m, obs: `${obsTpl(r.kind).title} · ${n} fiche${n > 1 ? 's' : ''} reçue${n > 1 ? 's' : ''}`};
+  }
+  function obsRecap(list) {
+    const kinds = obsKinds(), got = (id, k) => (state.tournament.obs || []).filter(o => o.kind === k && o.ids.includes(id)).length;
+    const total = (state.tournament.obs || []).length;
+    return `<section class="obs-recap"><div class="row-head"><h3>Fiches d’observation reçues · ${total}</h3><button type="button" class="ghost" id="scanObs">📷 Scanner une fiche</button></div>
+      <div class="table-wrap"><table class="standings compact"><thead><tr><th>Élève</th>${kinds.map(k => `<th>${obsTpl(k).title.replace('Fiche ', '')}</th>`).join('')}</tr></thead>
+      <tbody>${list.map(p => `<tr data-id="${p.id}" class="clickable"><td>${esc(p.name)}</td>${kinds.map(k => `<td>${got(p.id, k) ? '✓' + (got(p.id, k) > 1 ? ' ×' + got(p.id, k) : '') : '–'}</td>`).join('')}</tr>`).join('')}</tbody></table></div></section>`;
+  }
+  function obsCustomDialog() {
+    const s = state.settings, kinds = [['arbitre', 'Fiche arbitre'], ['coach', 'Fiche coach'], ['auto', 'Auto-analyse']];
+    let k = 'arbitre';
+    const draw = () => { const t = obsTpl(k); openDialog(`<h2>Personnaliser les fiches · ${racket() ? 'raquette' : 'sports co'}</h2>
+      ${seg('kind', k, kinds.map(([v, l]) => [v, l]))}
+      <label class="field">Ce que l’élève compte <small>(une ligne par élément, 6 au plus)</small><textarea id="tc" rows="4">${esc((t.counters || []).join('\n'))}</textarea></label>
+      <label class="field">Les critères à juger <small>(une ligne par critère, 6 au plus)</small><textarea id="tr" rows="4">${esc((t.criteria || []).join('\n'))}</textarea></label>
+      <label class="field">Liste de choix <small>(une ligne par choix, facultatif)</small><textarea id="tch" rows="3">${esc((t.choices || []).join('\n'))}</textarea></label>
+      <label class="field">Titre de la liste de choix<input id="tcl" value="${esc(t.choiceLabel || '')}"></label>
+      <label class="field">Question libre <small>(vide pour l’enlever)</small><input id="tt" value="${esc(t.text || '')}"></label>
+      <label class="field">Note sur 5 <small>(vide pour l’enlever)</small><input id="ts" value="${esc(t.rating || '')}"></label>
+      <div class="actions tight"><button type="button" class="ghost" id="reset">Revenir au modèle</button><button type="button" class="ghost" data-close>Fermer</button><button type="button" class="primary" id="keep">Enregistrer</button></div>`, d => {
+      d.querySelectorAll('.seg button').forEach(b => b.onclick = () => { k = b.dataset.value; draw(); });
+      const lines = id => $(id, d).value.split('\n').map(x => x.trim()).filter(Boolean).slice(0, 6).map(x => x.slice(0, 60));
+      $('#keep', d).onclick = () => { s.obsTpl = {...s.obsTpl, [k]: {counters: lines('#tc'), criteria: lines('#tr'), choices: lines('#tch'), choiceLabel: $('#tcl', d).value.trim().slice(0, 40), text: $('#tt', d).value.trim().slice(0, 60), rating: $('#ts', d).value.trim().slice(0, 40)}}; save(); toast('Fiche enregistrée'); draw(); };
+      $('#reset', d).onclick = () => { const x = {...s.obsTpl}; delete x[k]; s.obsTpl = x; save(); draw(); };
+    }); };
+    draw();
   }
   function personDialog(id) {
     const f = sheet(id), r = f?.row, past = state.history.filter(h => h.id !== state.tournament?.id && h.teams.some(t => t.ids.includes(id)));
     const totals = playerTotals(id);
     openDialog(`<h2 class="with-face">${face(id, 'huge')}${esc(nameOf(id))}</h2>
-      ${f ? `<p class="versus">${pill(f.t.id)} ${f.pool ? `<span class="pool">${state.tournament.pools.length > 1 ? f.pool.id + ' · ' : ''}${r?.rank ? nth(r.rank) : '–'} sur ${f.size}</span>` : ''}</p>
+      ${f ? `<p class="versus">${pill(f.t.id)} ${f.pool ? `${r?.j ? `<span class="pool">${nth(r.rank)} sur ${f.size}</span>` : ''}` : ''}</p>
       <div class="figures">
         <div><b>${r?.v || 0}</b><small>victoires</small></div>${racket() ? '' : `<div><b>${r?.n || 0}</b><small>nuls</small></div>`}<div><b>${r?.d || 0}</b><small>défaites</small></div>
         ${racket() ? `<div><b>${r?.sg || 0}-${r?.sp || 0}</b><small>sets</small></div>` : ''}<div><b>${r?.pf || 0}-${r?.pc || 0}</b><small>points</small></div>
@@ -1163,6 +1321,7 @@
       </div>
       <h3>Matchs du jour</h3>
       ${f.games.length ? `<ul class="games">${f.games.map(g => `<li class="is-${g.o.res}"><span class="res">${{V: 'Gagné', N: 'Nul', D: 'Perdu'}[g.o.res]}</span><span>Rot. ${g.m.slot} · T${g.m.court} · contre <b>${esc(g.other.name)}</b></span><b>${esc(g.score)}</b>${g.mine ? `<small>${g.mine} pt${g.mine > 1 ? 's' : ''} perso</small>` : ''}</li>`).join('')}</ul>` : '<p class="hint">Aucun match joué pour l’instant.</p>'}
+      ${f.obs?.length ? `<h3>Fiches d’observation</h3>${f.obs.map(o => `<details class="obs-entry"><summary><b>${esc(obsTpl(o.kind).title)}</b> · rot. ${o.m?.slot || '?'}${o.about ? ' · observe ' + esc(team(o.about)?.name || '') : ''}<br><small>${esc(ObsForm.summary(obsTpl(o.kind), o.d))}</small></summary><table class="obs-table">${ObsForm.details(obsTpl(o.kind), o.d).map(([l, v]) => `<tr><td>${esc(l)}</td><td>${esc(v)}</td></tr>`).join('')}</table></details>`).join('')}` : ''}
       ${f.phases.length ? `<h3>Tours précédents</h3><ul class="games">${f.phases.map(ph => `<li><span>Tour ${ph.n} · ${ph.pool}</span><b>${nth(ph.rank)} sur ${ph.size}</b>${ph.move ? `<small>${ph.move === 'up' ? '⬆ monte' : '⬇ descend'}</small>` : ''}</li>`).join('')}</ul>` : ''}
       ${Object.values(f.roles).some(x => x.length) ? `<h3>Rôles</h3><p>${[['arbitre', '🟨 Arbitre'], ['marqueur', '📋 Marqueur'], ['coach', '🗣️ Coach']].filter(([k]) => f.roles[k].length).map(([k, l]) => `${l} : rotation ${f.roles[k].join(', ')}`).join('<br>')}</p>` : ''}` : '<p class="hint">Pas dans une équipe aujourd’hui.</p>'}
       ${past.length ? `<h3>Séances précédentes</h3><ul class="games">${past.slice(-8).reverse().map(h => { const t = playerInEntry(h, id); return `<li><span>${dateFr(h.date)}${h.activity ? ' · ' + esc(h.activity) : ''}</span><b>${t.v} V · ${t.n ? t.n + ' N · ' : ''}${t.d} D</b>${h.ranks[id] ? `<small>${nth(+h.ranks[id].split('/')[0])} sur ${h.ranks[id].split('/')[1]}</small>` : ''}</li>`; }).join('')}</ul>
@@ -1187,7 +1346,7 @@
     const fixed = state.fixed?.teams || [];
     const teamRows = state.settings.mode === 'competition' && fixed.length ? fixed.map(t => {
       const r = {t, j: 0, v: 0, n: 0, d: 0, pts: 0, diff: 0};
-      state.history.forEach(h => h.matches.forEach(m => { const side = m.an === t.name ? 0 : m.bn === t.name ? 1 : -1; if (side < 0) return; const o = outcome(m.s, side, h.sport === 'raquette'); r.j++; r[o.res.toLowerCase()]++; r.pts += POINTS[h.sport][o.res]; r.diff += o.pf - o.pc; }));
+      state.history.forEach(h => h.matches.forEach(m => { const side = m.an === t.name ? 0 : m.bn === t.name ? 1 : -1; if (side < 0) return; const o = outcome(m.s, side, h.sport === 'raquette'); r.j++; r[o.res.toLowerCase()]++; r.pts += matchPoints(m, side, o.res, h.sport); r.diff += o.pf - o.pc; }));
       return r;
     }).sort((a, b) => b.pts - a.pts || b.diff - a.diff) : [];
     main.innerHTML = `
@@ -1215,7 +1374,7 @@
         const saved = c.state?.tc === 1 ? c.state.data : null;
         restore(saved, saved?.date === c.date);
         state.date = c.date || today();
-        state.activity = c.activity && c.activity !== 'TerrainConnect' ? c.activity : state.activity;
+        state.activity = c.activity && !/^TerrainConnect\b/.test(c.activity) ? c.activity : state.activity;
         state.roster = (c.students || []).map(p => ({id: p.id, name: p.name, active: p.active !== false, status: p.status}));
         photos = Object.fromEntries((c.students || []).filter(p => /^data:image\/(jpeg|png|webp);base64,/.test(p.photo || '')).map(p => [p.id, p.photo]));
         // Un élève devenu absent ou dispensé sort de son équipe ; ses matchs déjà joués restent.
@@ -1235,5 +1394,15 @@
   start();
   // Pour les tests.
   window.TerrainConnect = {get state() { return state; }, importSheet, b64, unb64,
-    score(id, sets) { const m = state.tournament.matches.find(x => x.id === id); m.sets = sets; advance(); save(); render(); }};
+    score(id, sets) { const m = state.tournament.matches.find(x => x.id === id); m.sets = sets; advance(); save(); render(); },
+    // Banc d'essai : configurer, construire, jouer et vérifier sans passer par l'écran.
+    test: {
+      players(n) { useManual(Array.from({length: n}, (_, i) => 'Joueur ' + (i + 1)).join('\n')); state.chosen = true; state.teams = []; state.tournament = null; },
+      set(o) { Object.assign(state.settings, o, {roles: {...state.settings.roles, ...(o.roles || {})}}); },
+      teams() { buildTeams(); }, build() { state.teams = state.teams.filter(t => t.ids.length); buildTournament(); },
+      placement: () => startPlacement(), final: () => startFinal(), next: k => nextPhase(k), advance,
+      overall: () => overall(), sheet: id => sheet(id), go(step) { state.step = step; render(); },
+      play(id, sets) { const m = state.tournament.matches.find(x => x.id === id); m.sets = sets; return advance(); },
+      canContinue: () => canContinue(),
+    }};
 })();

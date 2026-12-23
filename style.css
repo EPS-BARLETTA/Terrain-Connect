@@ -241,3 +241,51 @@ td.info { white-space: normal; min-width: 130px; color: var(--muted); font-size:
 .member { display: flex; align-items: center; gap: 10px; }
 .with-face { display: flex; align-items: center; gap: 14px; }
 .person { border-left: 5px solid var(--bg); }
+
+.bareme { display: flex; flex-wrap: wrap; gap: 14px; }
+.late { margin: 8px 0 14px; padding: 12px; border: 2px dashed #e0a612; border-radius: 14px; background: #fffbea; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.late h3 { width: 100%; margin: 0; } .late .hint { width: 100%; margin: 0 0 4px; }
+.late .member { width: auto; }
+.forfeit { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 12px; color: var(--muted); font-weight: 700; }
+.forfeit .ghost { min-height: 40px; }
+.score .ff { display: block; font-size: .7rem; font-weight: 700; color: var(--danger); text-transform: uppercase; }
+
+.pool-edit { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0; }
+.pool-edit button { border: 2px solid transparent; border-radius: 999px; background: none; padding: 2px; }
+.pool-edit button[aria-pressed=true] { border-color: var(--ink); }
+.card.is-editing { border-style: dashed; }
+
+/* Fiches d'observation */
+.obs-list { display: grid; gap: 8px; margin: 12px 0; }
+.obs-row { display: grid; grid-template-columns: 1fr auto auto; gap: 8px; align-items: center; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; }
+.obs-row.is-done { background: #eef8f1; border-color: #bfe3cb; }
+.obs-row small { display: block; color: var(--accent-dark); font-weight: 700; }
+.obs-head h2 { margin-bottom: 4px; } .obs-head p { margin: 4px 0; color: var(--muted); }
+.obs-about { font-weight: 700; color: var(--ink) !important; }
+.obs-block { margin: 14px 0; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chips button { min-height: 44px; padding: 0 14px; border: 2px solid var(--line); border-radius: 999px; background: #fff; font-weight: 700; }
+.chips button[aria-pressed=true] { background: var(--navy); color: #fff; border-color: var(--navy); }
+.counter { display: grid; grid-template-columns: 1fr 52px 56px 52px; align-items: center; gap: 4px; margin: 6px 0; }
+.counter button { height: 48px; border: 1px solid var(--line); border-radius: 12px; background: #f2f5f7; font-size: 1.4rem; font-weight: 800; }
+.counter output { text-align: center; font-size: 1.4rem; font-weight: 800; }
+.crit { display: grid; gap: 6px; margin: 8px 0; padding: 8px 10px; border-radius: 12px; background: #f6f8fa; }
+.crit > div { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.crit button { display: grid; justify-items: center; min-height: 54px; border: 2px solid var(--line); border-radius: 12px; background: #fff; font-size: 1.3rem; }
+.crit button small { font-size: .72rem; font-weight: 700; color: var(--muted); }
+.crit button[aria-pressed=true] { border-color: var(--accent); background: #eef8f1; }
+.stars { display: flex; gap: 6px; }
+.stars button { width: 52px; height: 52px; border: 0; background: none; font-size: 2rem; color: #d5dce3; }
+.stars button[aria-pressed=true] { color: #f4b400; }
+.obs-form textarea, .obs-block textarea, .field input, .field textarea { width: 100%; box-sizing: border-box; padding: 10px; border: 1px solid var(--line); border-radius: 12px; font: inherit; }
+.obs-msg { color: var(--danger); font-weight: 700; min-height: 1em; }
+.obs-count { align-self: center; color: var(--accent-dark); font-weight: 700; margin-right: auto; }
+.obs-recap { margin: 12px 0; padding: 12px; border-radius: 14px; background: #f6f8fa; }
+.obs-entry { margin: 6px 0; padding: 8px 12px; border-radius: 10px; background: #f6f8fa; }
+.obs-entry summary { cursor: pointer; }
+.obs-entry small { color: var(--muted); }
+.obs-table { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: .9rem; }
+.obs-table td { padding: 5px 4px; border-top: 1px solid var(--line); vertical-align: top; }
+.obs-table td:last-child { font-weight: 700; text-align: right; }
+.field { display: grid; gap: 4px; margin: 10px 0; font-weight: 700; } .field small { font-weight: 500; color: var(--muted); }
+body.observe { background: var(--bg); }
