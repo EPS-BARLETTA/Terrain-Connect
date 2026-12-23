@@ -45,7 +45,10 @@
   function draw() {
     const x = cur(), sides = [match.a, match.b];
     const seg = relay?.[s.seg || 0], segOver = relay && Math.max(x[0], x[1]) >= seg.to, lastSeg = relay && (s.seg || 0) === relay.length - 1;
-    const over = !relay && racket && setOver(x), finished = relay ? segOver && lastSeg : racket && (won(0) >= match.w || won(1) >= match.w);
+    // Match au temps (w = 0) : un seul score, fin à la main. Deux sets joués (w = -2) : les deux sets se jouent.
+    const timed = match.w === 0, twoPlayed = match.w === -2;
+    const over = !relay && racket && !timed && setOver(x) && !(twoPlayed && s.sets.length >= 2);
+    const finished = relay ? segOver && lastSeg : timed ? false : twoPlayed ? s.sets.length === 2 && setOver(x) : racket && (won(0) >= match.w || won(1) >= match.w);
     root.innerHTML = `
       <header class="marque-head"><b>Terrain ${esc(match.tr)}</b><span>Rotation ${esc(match.ro)}</span>${match.ar ? `<span>Arbitre : ${esc(match.ar)}</span>` : ''}</header>
       ${relay ? `<p class="sets-line">${relay.map((r, i) => `<span class="${i === (s.seg || 0) ? 'is-current' : ''}">${i + 1}. ${r.l}${r.pa ? ` · ${r.pa} – ${r.pb}` : ''} · jusqu’à ${r.to}${s.rl?.[i] ? ` ✓ ${s.rl[i][0]}–${s.rl[i][1]}` : ''}</span>`).join('')}</p>` : racket ? `<p class="sets-line">${s.sets.map((y, i) => `<span class="${i === s.sets.length - 1 ? 'is-current' : ''}">Set ${i + 1} : ${y[0]}–${y[1]}</span>`).join('')}</p>` : ''}
@@ -53,7 +56,7 @@
         <section class="half" style="--bg:${esc(t.c)};--fg:${esc(t.f)}">
           <h2>${esc(t.n)}</h2>
           <button type="button" class="tap" data-side="${side}" aria-label="Un point pour ${esc(t.n)}" ${s.done ? 'disabled' : ''}><output>${x[side]}</output><small>${s.done ? '' : 'touche pour +1'}</small></button>
-          ${relay ? '' : racket ? `<p class="won">${won(side)} set${won(side) > 1 ? 's' : ''} gagné${won(side) > 1 ? 's' : ''}</p>` : `
+          ${relay || timed ? '' : racket ? `<p class="won">${won(side)} set${won(side) > 1 ? 's' : ''} gagné${won(side) > 1 ? 's' : ''}</p>` : `
           <div class="scorers">${t.j.map((name, i) => `<button type="button" data-side="${side}" data-player="${i}" ${s.done ? 'disabled' : ''}>${esc(name)}<b>${(side ? s.pb : s.pa)[i] || ''}</b></button>`).join('')}</div>`}
           <button type="button" class="minus" data-side="${side}" data-d="-1" ${s.done ? 'disabled' : ''}>−1</button>
         </section>`).join('')}</div>

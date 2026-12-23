@@ -16,7 +16,7 @@ try:
   for _ in range(2): p.locator('[data-name=teamSize] button[data-d="-1"]').click()   # équipes de 3 → 8 équipes
   for _ in range(2): p.locator('[data-name=courts] button[data-d="1"]').click()      # 4 terrains
   p.click('#toTeams'); assert len(p.evaluate('TerrainConnect.state.teams'))==8
-  opts=p.locator('[data-name=plan] button').evaluate_all('b=>b.map(x=>x.dataset.value)'); assert opts==['max','poules','classant','championnat','coupe'], opts
+  opts=p.locator('[data-name=plan] button').evaluate_all('b=>b.map(x=>x.dataset.value)'); assert opts==['max','poules','classant','championnat','coupe','montee'], opts
   S=lambda: p.evaluate('TerrainConnect.state.tournament')
   def start(plan):
     p.locator('[data-step=equipes]').click(); p.locator(f'[data-name=plan] button[data-value={plan}]').click(); p.click('#build'); p.wait_for_timeout(100)

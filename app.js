@@ -27,7 +27,7 @@
     italienne: ['🔄 Toutes rondes', 'poule unique : tout le monde rencontre tout le monde',
       'Une seule poule : chacun rencontre tous les autres, une seule fois. C’est le classement le plus juste, mais le plus long : 8 joueurs = 28 matchs, 12 joueurs = 66 matchs. Pour un grand groupe, préfère les poules.'],
     montee: ['↕️ Montée-descente', 'le gagnant monte d’un terrain, le perdant descend',
-      'Les terrains sont classés : le terrain 1 est le plus fort. À chaque rotation, le gagnant monte d’un terrain et le perdant descend d’un terrain. Au terrain 1, le gagnant reste ; au dernier terrain, le perdant reste. Très vite, chacun joue contre des adversaires de son niveau. Le classement, c’est le terrain où l’on termine. Si le nombre de joueurs est impair, un joueur attend et entre au dernier terrain à la rotation suivante.'],
+      'Les terrains sont classés : le terrain 1 est le plus fort. À chaque rotation, le gagnant monte d’un terrain et le perdant descend d’un terrain. Au terrain 1, le gagnant reste ; au dernier terrain, le perdant reste. Très vite, chacun joue contre des adversaires de son niveau. Le classement, c’est le terrain où l’on termine. En cas d’égalité, celui qui était sur le terrain le plus fort garde sa place. Si le nombre est impair, un joueur ou une équipe attend et entre au dernier terrain à la rotation suivante.'],
     defi: ['🪜 Défi (échelle)', 'on défie son voisin de classement pour lui prendre sa place',
       'Les joueurs forment une échelle, c’est-à-dire une liste classée. À chaque rotation, chacun affronte son voisin : 1 contre 2, 3 contre 4… puis à la rotation suivante 2 contre 3, 4 contre 5… Si le moins bien classé gagne, les deux échangent leur place. L’échelle à la fin, c’est le classement.'],
     suisse: ['🇨🇭 Ronde suisse', 'on affronte ceux qui ont le même nombre de victoires',
@@ -44,7 +44,7 @@
       'Une phase de groupes (des poules), puis une phase finale où personne n’est éliminé : les gagnants jouent pour les meilleures places, les perdants pour les places suivantes, jusqu’au match pour chaque place. En cas d’égalité en phase finale, l’équipe la mieux classée en groupe passe. Classement complet du premier au dernier.'],
   });
   FORMATS.poules[1] = 'chacun rencontre toute sa poule';
-  const formatsFor = () => racket() ? ['poules', 'italienne', 'montee', 'defi', 'suisse', 'atp', 'max'] : ['max', 'poules', 'classant', 'championnat', 'coupe'];
+  const formatsFor = () => racket() ? ['poules', 'italienne', 'montee', 'defi', 'suisse', 'atp', 'max'] : ['max', 'poules', 'classant', 'championnat', 'coupe', 'montee'];
   const POOLED = ['poules', 'classant', 'coupe'];
   // Ronde italienne (EPS, UNSS) : rencontre entre équipes de 2, score cumulé en relais.
   // J2 contre J2, puis J1 contre J1 en continuant le score, puis le double jusqu'au score final.
@@ -780,13 +780,14 @@
           <h3>Format</h3>${seg('format', s.format, [['simple', 'Simple', '1 contre 1'], ['double', 'Double', '2 contre 2'], ['ronde', 'Ronde italienne', 'équipes de 2, score cumulé en relais']])}
           ${s.format === 'ronde' ? `<p class="explain">Rencontre entre deux équipes de 2 (ou 3) : les J2 jouent un simple, les J1 continuent le score, puis le double termine. Le score est cumulé, l’équipe qui atteint le total gagne la rencontre. J1 = le plus fort de l’équipe ; à trois, un joueur souffle à chaque rencontre et arbitre.</p>
           <h3>Le relais</h3>${seg('relayPreset', s.relayPreset || 'unss', Object.entries(RELAYS).map(([k, [label, segs]]) => [k, label, segs.map(x => x[0] === 'd' ? 'double' : 'simple J' + x[1]).join(' → ')]))}`
-          : `<h3>Un match se joue en</h3>${seg('setsToWin', s.setsToWin, [[1, '1 set'], [2, '2 sets gagnants']])}
+          : `<h3>Un match se joue</h3>${seg('setsToWin', s.setsToWin, [[0, 'Au temps', 'le score à la fin du temps (3 à 5 min)'], [1, '1 set'], [-2, '2 sets joués', 'les deux sets se jouent (bac)'], [2, '2 sets gagnants']])}
           <h3>Points par set</h3>${seg('points', s.points, [[7, '7'], [11, '11'], [15, '15'], [21, '21']])}`}`
         : `<h3>Joueurs par équipe</h3>${stepper('teamSize', s.teamSize, 2, 12)}`}
         <p class="preview">${n ? `${plural(n, 'présent')} → <b>${solo() ? plural(n, 'joueur') : plural(plan.count, 'équipe')}</b>${solo() ? '' : ' de ' + [...new Set(plan.sizes)].sort((a, b) => b - a).join(' ou ')}` : 'Aucun joueur pour l’instant.'}</p>
       </section>
       <section class="card">
         <h2>Les terrains</h2>
+        <p class="hint">${racket() ? 'Un demi-terrain de badminton ou une table compte comme un terrain.' : 'Un terrain réduit ou une moitié de terrain compte comme un terrain.'}</p>
         ${stepper('courts', s.courts, 1, 12)}
         <p class="preview">${n ? `${plural(Math.min(s.courts, Math.floor(plan.count / 2)), 'match')} en même temps · ${plan.count - playing > 0 ? plural(plan.count - playing, solo() ? 'joueur' : 'équipe') + ' au repos à chaque rotation' : 'personne au repos'}` : ''}</p>
         ${!solo() && n && plan.count - playing > 0 ? (() => { const fit = Math.ceil(n / (2 * s.courts)); return !racket() && fit >= 2 && fit <= 12 && fit !== s.teamSize ? `<button type="button" class="ghost tip" id="fitCourts">⚡ Pour que tout le monde joue : équipes de ${fit}</button>` : ''; })() : ''}
@@ -814,7 +815,7 @@
       <section class="card">
         <h2>Le barème</h2>
         <p class="hint">Points gagnés au classement pour chaque match. Un match joué rapporte toujours plus qu’un forfait.</p>
-        <div class="bareme">${[['V', 'Victoire'], ...(racket() ? [] : [['N', 'Nul']]), ['D', 'Défaite'], ['F', 'Forfait']].map(([k, label]) => `<div><h3>${label}</h3>${stepper('bareme.' + k, POINTS[s.sport][k], 0, 10)}</div>`).join('')}</div>
+        <div class="bareme">${[['V', 'Victoire'], ...(racket() && s.setsToWin > 0 ? [] : [['N', 'Nul']]), ['D', 'Défaite'], ['F', 'Forfait']].map(([k, label]) => `<div><h3>${label}</h3>${stepper('bareme.' + k, POINTS[s.sport][k], 0, 10)}</div>`).join('')}</div>
       </section>
       <div class="actions"><button type="button" class="primary big" id="toTeams" ${n < 2 ? 'disabled' : ''}>${state.teams.length ? 'Voir les équipes →' : (solo() ? 'Préparer les poules →' : 'Former les équipes →')}</button></div>`;
     wire(main, (name, value) => {
@@ -1050,15 +1051,15 @@
   function scoreDialog(matchId) {
     const m = state.tournament.matches.find(x => x.id === matchId), s = state.settings;
     if (ronde()) return relayDialog(m);
-    let sets = m.sets.length ? m.sets.map(x => [...x]) : [[0, 0]];
+    let sets = m.sets.length ? m.sets.map(x => [...x]) : racket() && s.setsToWin === -2 ? [[0, 0], [0, 0]] : [[0, 0]];
     const draw = () => openDialog(`
       <h2>Terrain ${m.court} · rotation ${m.slot}</h2>
       <div class="score-head">${pill(m.a)}<span></span>${pill(m.b)}</div>
-      ${sets.map((x, i) => `<div class="score-row">${racket() ? `<small>Set ${i + 1}</small>` : ''}
+      ${sets.map((x, i) => `<div class="score-row">${racket() ? `<small>${s.setsToWin === 0 ? 'Score à la fin du temps' : 'Set ' + (i + 1)}</small>` : ''}
         ${[0, 1].map(side => `<div class="score-side"><button type="button" data-set="${i}" data-side="${side}" data-d="-1" aria-label="Moins">−</button><input inputmode="numeric" pattern="[0-9]*" data-set="${i}" data-side="${side}" value="${x[side]}" aria-label="Score"><button type="button" data-set="${i}" data-side="${side}" data-d="1" aria-label="Plus">+</button></div>`).join('<span class="dash">–</span>')}
       </div>`).join('')}
       ${racket() && sets.length < s.setsToWin * 2 - 1 ? '<button type="button" class="ghost" id="addSet">+ Ajouter un set</button>' : ''}
-      ${racket() && sets.length > 1 ? '<button type="button" class="ghost" id="dropSet">− Retirer le dernier set</button>' : ''}
+      ${racket() && s.setsToWin === 2 && sets.length > 1 ? '<button type="button" class="ghost" id="dropSet">− Retirer le dernier set</button>' : ''}
       <div class="forfeit"><span>Forfait :</span><button type="button" class="ghost" data-ff="a">${esc(team(m.a)?.name)}</button><button type="button" class="ghost" data-ff="b">${esc(team(m.b)?.name)}</button></div>
       <div class="actions tight">${played(m) ? '<button type="button" class="ghost danger" id="clear">Pas encore joué</button>' : ''}<button type="button" class="ghost" data-close>Annuler</button><button type="button" class="primary" id="ok">Enregistrer</button></div>`, d => {
       const sync = () => d.querySelectorAll('input[data-set]').forEach(inp => { sets[+inp.dataset.set][+inp.dataset.side] = Math.max(0, Math.min(999, parseInt(inp.value, 10) || 0)); });
@@ -1070,7 +1071,7 @@
       // Forfait : l'autre côté gagne sur le score le plus simple (raquette : chaque set gagné ; collectif : 3–0).
       d.querySelectorAll('[data-ff]').forEach(b => b.onclick = () => {
         const lose = b.dataset.ff === 'a' ? 0 : 1, win = racket() ? s.points : 3;
-        m.sets = Array.from({length: racket() ? s.setsToWin : 1}, () => lose ? [win, 0] : [0, win]); m.ff = b.dataset.ff;
+        m.sets = Array.from({length: racket() ? Math.max(1, Math.abs(s.setsToWin)) : 1}, () => lose ? [win, 0] : [0, win]); m.ff = b.dataset.ff;
         dialog.close(); if (!advance()) toast('Forfait noté'); save(); render();
       });
     });
