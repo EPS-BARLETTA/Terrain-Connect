@@ -35,7 +35,17 @@
     atp: ['🎾 Tournoi ATP', 'tableau à élimination directe, avec consolante',
       'Un tableau à élimination directe, comme à Roland-Garros. Les têtes de série sont placées pour ne pas se rencontrer trop tôt, avec des exempts au premier tour si le nombre ne tombe pas juste. Les perdants de leur premier match jouent un tableau consolante : tout le monde continue à jouer. Classement : le tour atteint, tableau principal d’abord.'],
   };
-  const formatsFor = () => racket() ? ['poules', 'italienne', 'montee', 'defi', 'suisse', 'atp', 'max'] : ['max', 'poules', 'italienne', 'suisse', 'atp'];
+  Object.assign(FORMATS, {
+    classant: ['🥇 Poules classantes', 'des poules, puis des matchs pour chaque place',
+      'D’abord des poules. Ensuite, les premiers de chaque poule se rencontrent pour les premières places, les deuxièmes pour les places suivantes, et ainsi de suite. Tout le monde joue jusqu’au bout et le classement va du premier au dernier.'],
+    championnat: ['📅 Championnat', 'mêmes équipes, toutes les rencontres au fil des séances',
+      'Les équipes restent les mêmes pendant tout le cycle et chacune rencontre toutes les autres, au fil des séances : tu choisis combien de journées se jouent aujourd’hui. Le classement s’additionne de séance en séance, comme un vrai championnat. Quand toutes les journées sont jouées, on peut lancer les matchs retour.'],
+    coupe: ['🌍 Coupe du monde', 'phase de groupes, puis phase finale sans élimination',
+      'Une phase de groupes (des poules), puis une phase finale où personne n’est éliminé : les gagnants jouent pour les meilleures places, les perdants pour les places suivantes, jusqu’au match pour chaque place. En cas d’égalité en phase finale, l’équipe la mieux classée en groupe passe. Classement complet du premier au dernier.'],
+  });
+  FORMATS.poules[1] = 'chacun rencontre toute sa poule';
+  const formatsFor = () => racket() ? ['poules', 'italienne', 'montee', 'defi', 'suisse', 'atp', 'max'] : ['max', 'poules', 'classant', 'championnat', 'coupe'];
+  const POOLED = ['poules', 'classant', 'coupe'];
   const POOL = i => 'Poule ' + String.fromCharCode(65 + i);
 
   // Réglages propres à chaque mode : chacun garde les siens.
@@ -180,7 +190,8 @@
   function buildTournament() {
     const s = state.settings;
     if (DYNAMIC.includes(s.plan)) return startDynamic();
-    const plan = s.plan === 'poules' ? poolPlan() : {count: 1, sizes: [state.teams.length]};
+    if (s.plan === 'championnat') return startChamp();
+    const plan = POOLED.includes(s.plan) ? poolPlan() : {count: 1, sizes: [state.teams.length]};
     let order = s.levelPools ? [...state.teams].sort((a, b) => teamRating(b) - teamRating(a)) : shuffle(state.teams);
     const pools = plan.sizes.map((_, i) => ({id: POOL(i), teams: []}));
     if (s.levelPools) { let at = 0; plan.sizes.forEach((k, i) => { pools[i].teams = order.slice(at, at + k).map(t => t.id); at += k; }); }
@@ -237,19 +248,20 @@
     return seen;
   }
   // Ajoute une rotation : les matchs remplissent les terrains, et débordent sur une rotation de plus s'il en manque.
-  function addRound(pairs) {
+  function addRound(pairs, pool = 'Tournoi') {
     const tour = state.tournament, courts = Math.max(1, state.settings.courts), slots = [];
     tour.round++;
-    for (let i = 0; i < pairs.length; i += courts) slots.push(pairs.slice(i, i + courts).map(([a, b]) => ({pool: 'Tournoi', a, b})));
+    for (let i = 0; i < pairs.length; i += courts) slots.push(pairs.slice(i, i + courts).map(([a, b]) => ({pool, a, b})));
     const ms = makeMatches(slots, tour.pools, tour.slots, 1, roleSeen(), tour.matches.length);
     ms.forEach((m, i) => { m.round = tour.round; if (pairs[i][2]) m.draw = pairs[i][2]; if (pairs[i][3]) m.stage = pairs[i][3]; });
     tour.matches.push(...ms);
     timer.slot = tour.slots + 1;
     tour.slots += slots.length;
   }
-  const canContinue = () => { const t = state.tournament; return t.plan === 'atp' ? t.br.main.alive.length > 1 || (t.br.cons?.alive.length || 0) > 1 : t.round < t.rounds; };
+  const canContinue = () => { const t = state.tournament; return t.plan === 'coupe' ? t.cls.some(g => g.ids.length > 1) : t.plan === 'atp' ? t.br.main.alive.length > 1 || (t.br.cons?.alive.length || 0) > 1 : t.round < t.rounds; };
   function nextRound() {
     const t = state.tournament, ladder = t.ladder;
+    if (t.plan === 'coupe') return clsRound();
     if (t.plan === 'montee') {
       const list = ladder.filter(id => id !== t.waiting), pairs = [];
       for (let i = 0; i + 1 < list.length; i += 2) pairs.push([list[i], list[i + 1]]);
@@ -301,7 +313,7 @@
   // Fin d'une rotation : on applique les résultats, puis on prépare la suivante.
   function advance() {
     const t = state.tournament;
-    if (!t || !DYNAMIC.includes(t.plan)) return false;
+    if (!t || !(DYNAMIC.includes(t.plan) || (t.plan === 'coupe' && t.cls))) return false;
     const cur = t.matches.filter(m => m.round === t.round);
     if (!cur.length || !cur.every(played) || t.done === t.round) return false;
     t.done = t.round;
@@ -318,10 +330,112 @@
       // Le moins bien classé qui gagne prend la place de l'autre.
       cur.forEach(m => { const w = win(m), l = lose(m), iw = t.ladder.indexOf(w), il = t.ladder.indexOf(l); if (iw > il) { t.ladder[iw] = l; t.ladder[il] = w; } });
     } else if (t.plan === 'atp') atpAdvance(cur);
+    else if (t.plan === 'coupe') clsAdvance(cur);
     if (canContinue()) { nextRound(); toast('Rotation ' + t.slots + ' prête'); return true; }
-    toast(t.plan === 'atp' ? '🏆 Tournoi terminé' : 'Dernière rotation jouée');
+    toast(t.plan === 'atp' || t.plan === 'coupe' ? '🏆 Tournoi terminé' : 'Dernière rotation jouée');
     return true;
   }
+  // Classement de toutes les équipes, groupes et poules confondus : rang dans sa poule, puis points, puis différence.
+  function merged() {
+    const t = state.tournament;
+    return t.pools.flatMap(p => standings(p).map(r => ({...r, pool: p.id})))
+      .sort((a, b) => a.rank - b.rank || b.pts - a.pts || (b.pf - b.pc) - (a.pf - a.pc) || b.pf - a.pf);
+  }
+  // Coupe du monde, phase finale : personne n'est éliminé. Chaque groupe de places se coupe en deux à chaque tour
+  // (gagnants pour les meilleures places, perdants pour les suivantes), jusqu'à un match pour chaque place.
+  function startFinal() {
+    const t = state.tournament;
+    t.phases = [...(t.phases || []), {n: 1, ranks: Object.fromEntries(t.pools.flatMap(p => standings(p).map(r => [r.id, {pool: p.id, rank: r.rank, size: p.teams.length, move: ''}])))}];
+    t.cls = [{from: 1, ids: merged().map(r => r.id)}]; t.round = 0; t.done = 0; t.stage = 'finale';
+    clsRound();
+  }
+  const clsLabel = (from, n) => n === 2 ? (from === 1 ? 'Finale' : `Match pour la ${from}ᵉ place`) : `Places ${from} à ${from + n - 1}`;
+  function clsRound() {
+    const t = state.tournament, pairs = [];
+    t.cls.forEach(g => {
+      g.pairs = []; g.bye = null;
+      if (g.ids.length < 2) return;
+      const list = [...g.ids];
+      if (list.length % 2) g.bye = list.shift();
+      for (let i = 0; i < list.length / 2; i++) { const pr = [list[i], list[list.length - 1 - i]]; g.pairs.push(pr); pairs.push([...pr, 'cls', clsLabel(g.from, g.ids.length)]); }
+    });
+    if (pairs.length) addRound(pairs, 'Phase finale');
+  }
+  function clsAdvance(cur) {
+    const t = state.tournament, next = [];
+    t.cls.forEach(g => {
+      if (g.ids.length < 2) return next.push(g);
+      const W = g.bye ? [g.bye] : [], L = [];
+      g.pairs.forEach(([a, b]) => { const m = cur.find(x => x.a === a && x.b === b), w = m && outcome(m.sets, 0, racket()).res === 'D' ? b : a; W.push(w); L.push(w === a ? b : a); });
+      const bySeed = list => list.sort((x, y) => g.ids.indexOf(x) - g.ids.indexOf(y));
+      next.push({from: g.from, ids: bySeed(W)}, {from: g.from + W.length, ids: bySeed(L)});
+    });
+    t.cls = next.filter(g => g.ids.length);
+  }
+  // Poules classantes : les premiers de chaque poule ensemble, puis les deuxièmes, etc.
+  function startPlacement() {
+    const t = state.tournament, tables = t.pools.map(p => standings(p)), deepest = Math.max(...tables.map(x => x.length));
+    t.phases = [...(t.phases || []), {n: 1, ranks: Object.fromEntries(tables.flatMap((rows, i) => rows.map(r => [r.id, {pool: t.pools[i].id, rank: r.rank, size: rows.length, move: ''}])))}];
+    const pools = [];
+    let from = 1;
+    for (let r = 1; r <= deepest; r++) {
+      const ids = tables.map(rows => rows.find(x => x.rank === r)?.id).filter(Boolean);
+      pools.push({id: ids.length > 1 ? `Places ${from} à ${from + ids.length - 1}` : `Place ${from}`, teams: ids});
+      from += ids.length;
+    }
+    const slots = poolSlots(pools.filter(p => p.teams.length > 1));
+    t.matches.push(...makeMatches(slots, pools, t.slots, 2, roleSeen(), t.matches.length));
+    timer.slot = t.slots + 1; t.slots += slots.length; t.pools = pools; t.phase = 2; t.stage = 'places';
+  }
+  // Championnat : un calendrier de journées pour tout le cycle, quelques journées à chaque séance.
+  function startChamp() {
+    const s = state.settings, ids = state.teams.map(t => t.id);
+    if (s.mode !== 'competition' || !state.fixed) { s.mode = 'competition'; state.fixed = {sport: s.sport, format: '', teams: state.teams.map(t => ({...t, ids: [...t.ids]}))}; }
+    let c = state.champ;
+    const same = c && c.teams.length === ids.length && c.teams.every(id => ids.includes(id));
+    if (!same) c = state.champ = {id: uid(), teams: ids, rounds: roundRobin(ids), next: 0, leg: 1};
+    const old = state.tournament?.champ === c.id && state.tournament.date === state.date ? state.tournament.champFrom : null;
+    if (old !== null && old !== undefined) c.next = old;
+    if (c.next >= c.rounds.length) { c.rounds.push(...roundRobin(ids).map(r => r.map(([a, b]) => [b, a]))); c.leg++; }
+    const from = c.next, days = c.rounds.slice(from, from + Math.max(1, s.rotations));
+    c.next = from + days.length;
+    const courts = Math.max(1, s.courts), slots = [], dayOf = [];
+    days.forEach((day, d) => { for (let i = 0; i < day.length; i += courts) { slots.push(day.slice(i, i + courts).map(([a, b]) => ({pool: 'Championnat', a, b}))); dayOf.push(from + d + 1); } });
+    const pools = [{id: 'Championnat', teams: ids}];
+    const matches = makeMatches(slots, pools, 0, 1, {}, 0);
+    matches.forEach(m => { m.stage = 'Journée ' + dayOf[m.slot - 1]; });
+    state.tournament = {id: uid(), date: state.date, pools, matches, slots: slots.length, phase: 1, phases: [], plan: 'championnat', champ: c.id, champFrom: from};
+    timer.slot = 1;
+  }
+  function champRows() {
+    const t = state.tournament, c = state.champ, ids = c?.teams || t.pools[0].teams;
+    const rows = ids.map(id => ({id, j: 0, v: 0, n: 0, d: 0, pf: 0, pc: 0, sg: 0, sp: 0, pts: 0}));
+    const add = (a, b, sets) => [[a, 0], [b, 1]].forEach(([id, side]) => { const r = rows.find(x => x.id === id), o = outcome(sets, side, false); if (!r || !o.res) return; r.j++; r[o.res.toLowerCase()]++; r.pf += o.pf; r.pc += o.pc; r.pts += POINTS.collectif[o.res]; });
+    state.history.filter(h => h.champ === c?.id && h.id !== t.id).forEach(h => h.matches.forEach(m => add(m.ta, m.tb, m.s)));
+    t.matches.filter(played).forEach(m => add(m.a, m.b, m.sets));
+    return rows.sort((a, b) => b.pts - a.pts || (b.pf - b.pc) - (a.pf - a.pc) || b.pf - a.pf).map((r, i) => ({...r, rank: i + 1}));
+  }
+  // Classement complet du jour, du premier au dernier, quel que soit le format.
+  function overall() {
+    const t = state.tournament;
+    if (DYNAMIC.includes(t.plan)) return dynamicRows();
+    if (t.plan === 'championnat') return champRows();
+    if (t.plan === 'coupe' && t.cls) {
+      const seeds = merged(), stat = id => seeds.find(r => r.id === id) || {};
+      return [...t.cls].sort((a, b) => a.from - b.from).flatMap(g => g.ids.map((id, i) => ({...stat(id), id, rank: g.from + i, info: g.ids.length === 1 ? (g.from === 1 ? '🏆 Vainqueur' : nth(g.from) + ' place') : `Joue pour les places ${g.from} à ${g.from + g.ids.length - 1}`})));
+    }
+    if (t.pools.length === 1) return standings(t.pools[0]);
+    const byPool = t.phase > 1 || state.settings.levelPools;
+    const list = byPool ? t.pools.flatMap(p => standings(p).map(r => ({...r, pool: p.id}))) : merged();
+    return list.map((r, i) => ({...r, rank: i + 1, info: r.pool ? `${r.pool} · ${nth(r.rank)}` : ''}));
+  }
+  // Toutes les rencontres du jour d'une équipe (tous les tours).
+  function statsAll(tid) {
+    const r = {j: 0, v: 0, n: 0, d: 0, pf: 0, pc: 0, sg: 0, sp: 0};
+    state.tournament.matches.forEach(m => { const side = m.a === tid ? 0 : m.b === tid ? 1 : -1; if (side < 0 || !played(m)) return; const o = outcome(m.sets, side, racket()); r.j++; r[o.res.toLowerCase()]++; r.pf += o.pf; r.pc += o.pc; r.sg += o.sg; r.sp += o.sp; });
+    return r;
+  }
+
   // Tournoi ATP : tableau à élimination directe avec têtes de série et exempts, consolante pour les perdants du premier match.
   function seedOrder(size) { let a = [0]; while (a.length < size) { const n = a.length * 2; a = a.flatMap(x => [x, n - 1 - x]); } return a; }
   function bracket(ids) { const size = 2 ** Math.ceil(Math.log2(Math.max(2, ids.length))); return seedOrder(size).map(i => ids[i] || null); }
@@ -481,6 +595,7 @@
   const POINTS = {collectif: {V: 3, N: 2, D: 1}, raquette: {V: 2, N: 1, D: 1}};
   function standings(pool) {
     if (DYNAMIC.includes(state.tournament?.plan)) return dynamicRows();
+    if (state.tournament?.plan === 'championnat') return champRows();
     const rows = pool.teams.map(id => ({id, j: 0, v: 0, n: 0, d: 0, pf: 0, pc: 0, sg: 0, sp: 0, pts: 0}));
     for (const m of state.tournament.matches) {
       if (m.pool !== pool.id || (m.phase || 1) !== (state.tournament.phase || 1) || !played(m)) continue;
@@ -501,7 +616,8 @@
   function sheet(id) {
     const t = teamOf(id), tour = state.tournament;
     if (!t || !tour) return null;
-    const pool = tour.pools.find(p => p.teams.includes(t.id)), table = pool ? standings(pool) : [], row = table.find(r => r.id === t.id);
+    const pool = tour.pools.find(p => p.teams.includes(t.id)), all = overall(), place = all.findIndex(r => r.id === t.id) + 1;
+    const table = all, row = place ? {...statsAll(t.id), rank: place, pts: all[place - 1].pts} : null;
     const games = [], roles = {arbitre: [], marqueur: [], coach: []};
     let scored = 0;
     for (const m of tour.matches) {
@@ -529,7 +645,7 @@
       if (!f || (!f.games.length && !Object.values(f.roles).some(x => x.length))) continue;
       const r = f.row || {v: 0, n: 0, d: 0, pf: 0, pc: 0, sg: 0, sp: 0, rank: '–'};
       const vnd = `${r.v} V / ${r.n ? r.n + ' N / ' : ''}${r.d} D`;
-      const where = state.tournament.pools.length > 1 ? ` (${f.pool.id.toLowerCase()})` : '';
+      const where = state.tournament.plan === 'championnat' ? ' au championnat' : '';
       const summary = solo()
         ? `${nth(r.rank)} sur ${f.size}${where} · ${vnd} · sets ${r.sg}-${r.sp}`
         : `Équipe ${f.t.name} · ${nth(r.rank)} sur ${f.size}${where} · ${vnd}`;
@@ -541,8 +657,9 @@
       if (f.scored) badges.push(`${f.scored} pt${f.scored > 1 ? 's' : ''} marqué${f.scored > 1 ? 's' : ''}`);
       const details = f.games.map(g => ({group: `Rotation ${g.m.slot} · Terrain ${g.m.court}`, label: 'contre ' + g.other.name, value: `${g.score} · ${{V: 'Gagné', N: 'Nul', D: 'Perdu'}[g.o.res]}${g.mine ? ' · ' + g.mine + ' pt' + (g.mine > 1 ? 's' : '') + ' perso' : ''}`.slice(0, 120)}));
       for (const [k, label] of [['arbitre', 'Arbitre'], ['marqueur', 'Marqueur'], ['coach', 'Coach']]) if (f.roles[k].length) details.push({group: 'Rôles', label, value: 'Rotation ' + f.roles[k].join(', ')});
-      f.phases.forEach(ph => details.push({group: 'Tours', label: 'Tour ' + ph.n, value: `${ph.pool} · ${nth(ph.rank)} sur ${ph.size}${ph.move === 'up' ? ' · monte' : ph.move === 'down' ? ' · descend' : ''}`}));
-      if (f.phases.length) badges.splice(1, 0, `Tour ${state.tournament.phase} · ${f.pool.id}`);
+      const plan = state.tournament.plan || 'poules';
+      f.phases.forEach(ph => details.push({group: plan === 'poules' ? 'Tours' : 'Phase de poules', label: plan === 'poules' ? 'Tour ' + ph.n : ph.pool, value: `${plan === 'poules' ? ph.pool + ' · ' : ''}${nth(ph.rank)} sur ${ph.size}${ph.move === 'up' ? ' · monte' : ph.move === 'down' ? ' · descend' : ''}`}));
+      if (f.phases.length && plan === 'poules') badges.splice(1, 0, `Tour ${state.tournament.phase} · ${f.pool.id}`);
       Carnet.result(p.id, summary.slice(0, 300), {badges: badges.slice(0, 6).map(b => b.slice(0, 40)), details: details.slice(0, 40)});
       n++;
     }
@@ -557,11 +674,12 @@
     const others = state.history.filter(h => h.id !== tour.id);
     if (!done.length) { state.history = others; return; }
     const ranks = {}, roles = {};
-    tour.pools.forEach(p => standings(p).forEach(r => team(r.id)?.ids.forEach(id => { ranks[id] = `${r.rank}/${p.teams.length}`; })));
+    const all = overall();
+    all.forEach(r => team(r.id)?.ids.forEach(id => { ranks[id] = `${r.rank}/${all.length}`; }));
     tour.matches.forEach(m => Object.entries(m.roles).forEach(([k, tid]) => team(tid)?.ids.forEach(id => { const kind = k.startsWith('coach') ? 'coach' : k; (roles[id] = roles[id] || {})[kind] = (roles[id][kind] || 0) + 1; })));
     const entry = {id: tour.id, date: tour.date, activity: state.activity, sport: state.settings.sport, format: racket() ? state.settings.format : '',
       teams: state.teams.map(t => ({name: t.name, bg: t.bg, ids: t.ids})),
-      matches: done.map(m => ({a: team(m.a)?.ids || [], b: team(m.b)?.ids || [], an: team(m.a)?.name, bn: team(m.b)?.name, s: m.sets, p: m.players || {}})), ranks, roles};
+      matches: done.map(m => ({a: team(m.a)?.ids || [], b: team(m.b)?.ids || [], an: team(m.a)?.name, bn: team(m.b)?.name, ta: m.a, tb: m.b, s: m.sets, p: m.players || {}})), ranks, roles, ...(tour.champ ? {champ: tour.champ} : {})};
     state.history = [...others, entry].sort((a, b) => a.date.localeCompare(b.date)).slice(-80);
   }
 
@@ -698,7 +816,7 @@
         <p class="explain">${FORMATS[s.plan][2]}</p>
         ${s.plan === 'max' ? `
           <h3>Nombre de rotations</h3>${stepper('rotations', s.rotations, 1, 30)}
-          <p class="preview">${maxPreview()}</p>` : DYNAMIC.includes(s.plan) ? dynamicSetup() : s.plan === 'italienne' ? `<p class="preview">${plural(state.teams.length * (state.teams.length - 1) / 2, 'match')} · environ ${plural(Math.ceil(state.teams.length * (state.teams.length - 1) / 2 / Math.max(1, Math.min(s.courts, Math.floor(state.teams.length / 2)))), 'rotation')} sur ${plural(s.courts, 'terrain')}</p>` : `
+          <p class="preview">${maxPreview()}</p>` : s.plan === 'championnat' ? champSetup() : DYNAMIC.includes(s.plan) ? dynamicSetup() : s.plan === 'italienne' ? `<p class="preview">${plural(state.teams.length * (state.teams.length - 1) / 2, 'match')} · environ ${plural(Math.ceil(state.teams.length * (state.teams.length - 1) / 2 / Math.max(1, Math.min(s.courts, Math.floor(state.teams.length / 2)))), 'rotation')} sur ${plural(s.courts, 'terrain')}</p>` : `
           <h3>${solo() ? 'Joueurs' : 'Équipes'} par poule</h3>${stepper('poolSize', s.poolSize, 2, Math.max(2, state.teams.length))}
           ${solo() || racket() ? `<label class="toggle wide"><input type="checkbox" id="levelPools" ${s.levelPools ? 'checked' : ''}><span>Poules de niveau <small>les meilleurs ensemble, d’après les séances passées</small></span></label>` : ''}
           <p class="preview">${plan.count > 1 ? `${plural(plan.count, 'poule')} de ${[...new Set(plan.sizes)].sort((a, b) => b - a).join(' ou ')}` : 'Une seule poule'} · ${plural(plan.matches, 'match')} · environ ${plural(Math.ceil(plan.matches / Math.max(1, Math.min(s.courts, Math.floor(state.teams.length / 2)))), 'rotation')} sur ${plural(s.courts, 'terrain')}</p>`}
@@ -711,6 +829,7 @@
     wire(main, (name, value) => { s[name] = name === 'plan' ? value : +value; save(); render(); });
     $('#levelPools')?.addEventListener('change', e => { s.levelPools = e.target.checked; save(); });
     $('#levelStart')?.addEventListener('change', e => { s.levelPools = e.target.checked; save(); });
+    $('#newChamp')?.addEventListener('click', () => { if (!confirm('Recommencer un championnat ? L’ancien reste dans le suivi.')) return; state.champ = null; if (state.tournament?.champ) state.tournament.champFrom = null; save(); render(); });
     $('#redraw')?.addEventListener('click', () => {
       if (started && !confirm('Refaire les équipes ? Les matchs déjà joués restent dans le suivi.')) return;
       buildTeams(); state.tournament = null; picked = null; save(); render();
@@ -740,6 +859,15 @@
     };
   }
 
+  function champSetup() {
+    const s = state.settings, n = state.teams.length, total = n % 2 ? n : n - 1, c = state.champ, ids = state.teams.map(t => t.id);
+    const same = c && c.teams.length === ids.length && c.teams.every(id => ids.includes(id));
+    const done = same ? Math.min(c.next, c.rounds.length) : 0, from = state.tournament?.champ === c?.id && state.tournament?.date === state.date ? state.tournament.champFrom : done;
+    return `<h3>Journées à jouer aujourd’hui</h3>${stepper('rotations', s.rotations, 1, 30)}
+      <p class="preview">${plural(n, 'équipe')} → ${plural(total, 'journée')} pour que chacune rencontre toutes les autres · ${plural(Math.floor(n / 2), 'match')} par journée${n % 2 ? ' · 1 équipe au repos à chaque journée' : ''}${same ? ` · déjà ${plural(from % total || (from && from >= total ? total : 0), 'journée')} jouée${from > 1 ? 's' : ''}` : ''}</p>
+      <p class="hint">Les équipes du championnat restent les mêmes à chaque séance (mode compétition). Le classement s’additionne d’une séance à l’autre.</p>
+      ${same ? '<button type="button" class="ghost" id="newChamp">Recommencer un nouveau championnat</button>' : ''}`;
+  }
   function dynamicSetup() {
     const s = state.settings, n = state.teams.length, who = solo() ? 'joueur' : 'équipe', courts = Math.max(1, s.courts);
     if (s.plan === 'atp') {
@@ -799,7 +927,7 @@
           ${slot > 1 ? `<button type="button" class="ghost" data-goto="${slot - 1}">← Rotation ${slot - 1}</button>` : ''}
           ${slot < tour.slots ? `<button type="button" class="primary" data-goto="${slot + 1}">Rotation ${slot + 1} →</button>` : `<button type="button" class="primary" id="toStandings">Voir le classement →</button>`}
         </div>
-        ${DYNAMIC.includes(tour.plan) && slot === tour.slots ? (inSlot.every(played) && !canContinue() ? `<div class="end-box"><b>${tour.plan === 'atp' ? '🏆 Tournoi terminé' : 'Dernière rotation jouée'}</b>${tour.plan === 'atp' ? '' : '<button type="button" class="ghost" id="oneMore">+ Une rotation de plus</button>'}</div>` : `<p class="hint center">Note les scores : la rotation suivante se prépare toute seule d’après les résultats.</p>`) : ''}
+        ${(DYNAMIC.includes(tour.plan) || (tour.plan === 'coupe' && tour.cls)) && slot === tour.slots ? (inSlot.every(played) && !canContinue() ? `<div class="end-box"><b>${['atp', 'coupe'].includes(tour.plan) ? '🏆 Tournoi terminé' : 'Dernière rotation jouée'}</b>${['atp', 'coupe'].includes(tour.plan) ? '' : '<button type="button" class="ghost" id="oneMore">+ Une rotation de plus</button>'}</div>` : `<p class="hint center">Note les scores : la rotation suivante se prépare toute seule d’après les résultats.</p>`) : ''}
         ${tour.plan === 'montee' && tour.waiting && slot === tour.slots ? `<p class="resting"><b>En attente :</b> ${pill(tour.waiting, 'small')} <small>entre au dernier terrain à la rotation suivante</small></p>` : ''}
         ${tour.plan === 'suisse' && tour.lastBye && slot === tour.slots ? `<p class="resting"><b>Exempt :</b> ${pill(tour.lastBye, 'small')} <small>marque le point de la victoire</small></p>` : ''}
       </section>
@@ -966,7 +1094,23 @@
     const current = m => (m.phase || 1) === phase, allDone = tour.matches.filter(current).every(played), minSize = Math.min(...tour.pools.map(p => p.teams.length));
     upDown = Math.min(upDown, Math.floor(minSize / 2));
     const arrow = id => last[id]?.move === 'up' ? '<span class="move up" title="Monté">⬆</span>' : last[id]?.move === 'down' ? '<span class="move down" title="Descendu">⬇</span>' : '';
-    main.innerHTML = (phase > 1 ? `<p class="phase-title">Tour ${phase}</p>` : '') + tour.pools.map(pool => {
+    const plan = tour.plan || 'poules', all = overall();
+    const general = tour.pools.length > 1 || tour.cls ? `<section class="card general">
+        <h2>${tour.cls ? '🌍 Phase finale · classement' : plan === 'classant' && phase > 1 ? '🥇 Classement final' : 'Classement général'}</h2>
+        <div class="table-wrap"><table class="standings"><thead><tr><th>#</th><th>${solo() ? 'Joueur' : 'Équipe'}</th><th>Position</th><th>J</th><th>V</th>${racket() ? '' : '<th>N</th>'}<th>D</th><th>Diff.</th></tr></thead>
+        <tbody>${all.map(r => { const x = statsAll(r.id); return `<tr><td><b>${r.rank}</b></td><td>${pill(r.id)}</td><td class="info">${esc(r.info || '')}</td><td>${x.j}</td><td>${x.v}</td>${racket() ? '' : `<td>${x.n}</td>`}<td>${x.d}</td><td>${x.pf - x.pc > 0 ? '+' : ''}${x.pf - x.pc}</td></tr>`; }).join('')}</tbody></table></div>
+      </section>` : '';
+    const groupsDone = tour.matches.filter(m => !m.round && (m.phase || 1) === phase).every(played);
+    const nextStep = plan === 'classant' && phase === 1 && tour.pools.length > 1 ? `<section class="card next-phase">
+        <h2>🥇 Matchs de classement</h2><p class="hint">Les premiers de chaque poule se rencontrent pour les premières places, les deuxièmes pour les suivantes, etc.</p>
+        ${groupsDone ? '' : '<p class="warn">Il reste des matchs de poule à jouer.</p>'}
+        <div class="actions"><button type="button" class="primary big" id="placement">Lancer les matchs de classement →</button></div></section>`
+      : plan === 'coupe' && !tour.cls ? `<section class="card next-phase">
+        <h2>🌍 Phase finale</h2><p class="hint">Toutes les équipes continuent : les gagnantes jouent pour les meilleures places, les perdantes pour les suivantes, jusqu’au match pour chaque place. Ordre de départ : les premiers de groupe, puis les deuxièmes…</p>
+        ${groupsDone ? '' : '<p class="warn">Il reste des matchs de groupe à jouer.</p>'}
+        <div class="actions"><button type="button" class="primary big" id="final">Lancer la phase finale →</button></div></section>` : '';
+    const champHead = plan === 'championnat' ? `<p class="phase-title">📅 Championnat · ${(() => { const days = [...new Set(tour.matches.map(m => m.stage))]; return days.length ? days[0] + (days.length > 1 ? ' à ' + days.at(-1).replace('Journée ', '') : '') : ''; })()} aujourd’hui · classement cumulé du cycle</p>` : '';
+    main.innerHTML = champHead + (tour.cls ? general : '') + nextStep + (phase > 1 && plan === 'poules' ? `<p class="phase-title">Tour ${phase}</p>` : '') + tour.pools.map(pool => {
       const rows = standings(pool), done = tour.matches.filter(m => current(m) && m.pool === pool.id && played(m)).length, total = tour.matches.filter(m => current(m) && m.pool === pool.id).length;
       return `<section class="card">
         <div class="row-head"><h2>${tour.pools.length > 1 ? pool.id : 'Classement'}${phase > 1 ? ` <small>tour ${phase}</small>` : ''}</h2><small>${done} / ${total} matchs joués</small></div>
@@ -974,7 +1118,7 @@
         <div class="table-wrap"><table class="standings"><thead><tr><th>#</th><th>${solo() ? 'Joueur' : 'Équipe'}</th>${DYNAMIC.includes(tour.plan) ? '<th>Position</th>' : ''}<th>J</th><th>V</th>${racket() ? '' : '<th>N</th>'}<th>D</th>${racket() ? '<th>Sets</th>' : ''}<th>Pour</th><th>Contre</th><th>Diff.</th><th>Pts</th></tr></thead>
         <tbody>${rows.map(r => `<tr><td><b>${r.rank}</b></td><td>${pill(r.id)} ${arrow(r.id)}</td>${DYNAMIC.includes(tour.plan) ? `<td class="info">${esc(r.info || '')}</td>` : ''}<td>${r.j}</td><td>${r.v}</td>${racket() ? '' : `<td>${r.n}</td>`}<td>${r.d}</td>${racket() ? `<td>${r.sg}-${r.sp}</td>` : ''}<td>${r.pf}</td><td>${r.pc}</td><td>${r.pf - r.pc > 0 ? '+' : ''}${r.pf - r.pc}</td><td><b>${r.pts}</b></td></tr>`).join('')}</tbody></table></div>
       </section>`;
-    }).join('') + `<p class="hint center">Barème : victoire ${P.V} pts${racket() ? '' : ` · nul ${P.N} pts`} · défaite ${P.D} pt. Départage : ${racket() ? 'sets, puis points' : 'différence de points, puis points marqués'}.</p>`
+    }).join('') + (tour.cls ? '' : general) + `<p class="hint center">Barème : victoire ${P.V} pts${racket() ? '' : ` · nul ${P.N} pts`} · défaite ${P.D} pt. Départage : ${racket() ? 'sets, puis points' : 'différence de points, puis points marqués'}.</p>`
       + (tour.pools.length > 1 && (tour.plan || 'poules') === 'poules' ? `<section class="card next-phase">
         <h2>⬆⬇ Continuer le tournoi</h2>
         <p class="hint">Nouvelles poules : dans chaque poule, les premiers montent dans la poule du dessus et les derniers descendent. La poule A est la plus forte.</p>
@@ -984,6 +1128,8 @@
         <div class="actions"><button type="button" class="primary big" id="nextPhase">Lancer le tour ${phase + 1} →</button></div>
       </section>` : '');
     wire(main, (name, value) => { upDown = +value; render(); });
+    $('#placement')?.addEventListener('click', () => { if (!groupsDone && !confirm('Des matchs de poule n’ont pas de score. Lancer quand même ?')) return; startPlacement(); save(); go('matchs'); toast('Matchs de classement prêts'); });
+    $('#final')?.addEventListener('click', () => { if (!groupsDone && !confirm('Des matchs de groupe n’ont pas de score. Lancer quand même ?')) return; startFinal(); save(); go('matchs'); toast('Phase finale prête'); });
     $('#nextPhase')?.addEventListener('click', () => {
       if (!allDone && !confirm('Des matchs de ce tour n’ont pas de score. Lancer quand même le tour suivant ?')) return;
       nextPhase(upDown); go('matchs'); toast('Tour ' + state.tournament.phase + ' lancé');
