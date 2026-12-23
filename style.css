@@ -289,3 +289,7 @@ td.info { white-space: normal; min-width: 130px; color: var(--muted); font-size:
 .obs-table td:last-child { font-weight: 700; text-align: right; }
 .field { display: grid; gap: 4px; margin: 10px 0; font-weight: 700; } .field small { font-weight: 500; color: var(--muted); }
 body.observe { background: var(--bg); }
+
+.jrank { margin-left: auto; padding: 1px 8px; border-radius: 999px; background: var(--navy); color: #fff; font-size: .78rem; }
+.swap { margin: 0 8px 8px; min-height: 40px; width: calc(100% - 16px); }
+.relay-row > small { font-weight: 700; }

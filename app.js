@@ -22,10 +22,10 @@
   const FORMATS = {
     max: ['⚡ Temps de jeu max', 'tous les terrains occupés à chaque rotation',
       'Tous les terrains sont occupés à chaque rotation. Ceux qui se reposent changent à chaque fois (jamais deux fois de suite si possible) et on évite de rejouer le même adversaire. C’est le format qui donne le plus de temps de pratique. Classement aux points.'],
-    poules: ['🏆 Poules', 'ronde italienne par poules, puis montée-descente',
+    poules: ['🏆 Poules', 'chacun rencontre toute sa poule, puis montée-descente',
       'Les joueurs sont répartis en poules. Dans chaque poule, chacun rencontre tous les autres. Avec les poules de niveau, les meilleurs jouent ensemble. À la fin d’un tour, « Continuer le tournoi » fait monter les premiers et descendre les derniers dans de nouvelles poules.'],
-    italienne: ['🔄 Ronde italienne', 'tout le monde rencontre tout le monde',
-      'Chacun rencontre tous les autres, une seule fois. C’est le classement le plus juste, mais le plus long : 8 joueurs = 28 matchs, 12 joueurs = 66 matchs. Pour un grand groupe, préfère les poules.'],
+    italienne: ['🔄 Toutes rondes', 'poule unique : tout le monde rencontre tout le monde',
+      'Une seule poule : chacun rencontre tous les autres, une seule fois. C’est le classement le plus juste, mais le plus long : 8 joueurs = 28 matchs, 12 joueurs = 66 matchs. Pour un grand groupe, préfère les poules.'],
     montee: ['↕️ Montée-descente', 'le gagnant monte d’un terrain, le perdant descend',
       'Les terrains sont classés : le terrain 1 est le plus fort. À chaque rotation, le gagnant monte d’un terrain et le perdant descend d’un terrain. Au terrain 1, le gagnant reste ; au dernier terrain, le perdant reste. Très vite, chacun joue contre des adversaires de son niveau. Le classement, c’est le terrain où l’on termine. Si le nombre de joueurs est impair, un joueur attend et entre au dernier terrain à la rotation suivante.'],
     defi: ['🪜 Défi (échelle)', 'on défie son voisin de classement pour lui prendre sa place',
@@ -46,6 +46,24 @@
   FORMATS.poules[1] = 'chacun rencontre toute sa poule';
   const formatsFor = () => racket() ? ['poules', 'italienne', 'montee', 'defi', 'suisse', 'atp', 'max'] : ['max', 'poules', 'classant', 'championnat', 'coupe'];
   const POOLED = ['poules', 'classant', 'coupe'];
+  // Ronde italienne (EPS, UNSS) : rencontre entre équipes de 2, score cumulé en relais.
+  // J2 contre J2, puis J1 contre J1 en continuant le score, puis le double jusqu'au score final.
+  const RELAYS = {
+    unss: ['UNSS Duo · 10 / 20 / 31', [['s', 2, 10], ['s', 1, 20], ['d', 0, 31]]],
+    p25: ['25 points · 10 / 20 / 25', [['s', 2, 10], ['s', 1, 20], ['d', 0, 25]]],
+    simples: ['Deux simples · 15 / 30', [['s', 2, 15], ['s', 1, 30]]],
+    p21: ['21 points · 7 / 14 / 21', [['s', 2, 7], ['s', 1, 14], ['d', 0, 21]]],
+  };
+  const ronde = () => racket() && state.settings.format === 'ronde';
+  const relay = () => (state.settings.relay || RELAYS[state.settings.relayPreset || 'unss'][1]);
+  // Joueurs d'une équipe pour un relais : J1 = premier de l'équipe (le plus fort). À trois, un joueur souffle à chaque rencontre.
+  function relayPlayers(tid, m) {
+    const ids = team(tid)?.ids || [];
+    if (ids.length <= 2) return ids;
+    const out = m.slot % ids.length;
+    return ids.filter((_, i) => i !== out);
+  }
+  const relayLabel = (seg, m) => seg[0] === 'd' ? 'Double' : `Simple J${seg[1]} · ${esc(nameOf(relayPlayers(m.a, m)[seg[1] - 1]))} contre ${esc(nameOf(relayPlayers(m.b, m)[seg[1] - 1]))}`;
   const POOL = i => 'Poule ' + String.fromCharCode(65 + i);
 
   // Réglages propres à chaque mode : chacun garde les siens.
@@ -163,6 +181,8 @@
       bins[s.mode === 'aleatoire' ? at : (lap % 2 ? count - 1 - at : at)].push(p.id);
     });
     state.teams = bins.map((ids, i) => ({id: 't' + uid(), ...color(i), ids}));
+    // Ronde italienne : J1 = le plus fort de l'équipe (d'après les séances passées).
+    if (racket() && s.format === 'ronde') state.teams.forEach(t => t.ids.sort((x, y) => rating(y) - rating(x)));
     if (s.mode === 'competition') state.fixed = {sport: s.sport, format: racket() ? s.format : '', teams: state.teams.map(t => ({...t, ids: [...t.ids]}))};
   }
 
@@ -633,7 +653,7 @@
       if (side >= 0 && played(m)) {
         const o = outcome(m.sets, side, racket()), other = team(side ? m.a : m.b);
         const mine = m.players?.[id] || 0; scored += mine;
-        games.push({m, o, other, mine, score: sideScore(m.sets, side)});
+        games.push({m, o, other, mine, score: sideScore(m.sets, side), relay: ronde() ? relayShare(m, id) : null});
       }
       if (m.roles.arbitre === t.id) roles.arbitre.push(m.slot);
       if (m.roles.marqueur === t.id) roles.marqueur.push(m.slot);
@@ -664,7 +684,7 @@
       if (f.roles.marqueur.length) badges.push(`Marqueur ×${f.roles.marqueur.length}`);
       if (f.roles.coach.length) badges.push(`Coach ×${f.roles.coach.length}`);
       if (f.scored) badges.push(`${f.scored} pt${f.scored > 1 ? 's' : ''} marqué${f.scored > 1 ? 's' : ''}`);
-      const details = f.games.map(g => ({group: `Rotation ${g.m.slot} · Terrain ${g.m.court}`, label: 'contre ' + g.other.name, value: `${g.score} · ${{V: 'Gagné', N: 'Nul', D: 'Perdu'}[g.o.res]}${g.mine ? ' · ' + g.mine + ' pt' + (g.mine > 1 ? 's' : '') + ' perso' : ''}`.slice(0, 120)}));
+      const details = f.games.map(g => ({group: `Rotation ${g.m.slot} · Terrain ${g.m.court}`, label: 'contre ' + g.other.name, value: `${g.score} · ${{V: 'Gagné', N: 'Nul', D: 'Perdu'}[g.o.res]}${g.relay?.length ? ' · ' + g.relay.map(x => `${x.label} ${x.pf}–${x.pc}`).join(', ') : ''}${g.mine ? ' · ' + g.mine + ' pt' + (g.mine > 1 ? 's' : '') + ' perso' : ''}`.slice(0, 120)}));
       for (const [k, label] of [['arbitre', 'Arbitre'], ['marqueur', 'Marqueur'], ['coach', 'Coach']]) if (f.roles[k].length) details.push({group: 'Rôles', label, value: 'Rotation ' + f.roles[k].join(', ')});
       const plan = state.tournament.plan || 'poules';
       f.phases.forEach(ph => details.push({group: plan === 'poules' ? 'Tours' : 'Phase de poules', label: plan === 'poules' ? 'Tour ' + ph.n : ph.pool, value: `${plan === 'poules' ? ph.pool + ' · ' : ''}${nth(ph.rank)} sur ${ph.size}${ph.move === 'up' ? ' · monte' : ph.move === 'down' ? ' · descend' : ''}`}));
@@ -757,9 +777,11 @@
         <h2>${racket() ? '🏸 Mode raquette' : '⚽ Mode sports collectifs'}</h2>
         <button type="button" class="ghost switch-mode" id="switchMode">Passer en ${racket() ? '⚽ sports collectifs' : '🏸 raquette'}</button>
         ${racket() ? `
-          <h3>Format</h3>${seg('format', s.format, [['simple', 'Simple', '1 contre 1'], ['double', 'Double', '2 contre 2']])}
-          <h3>Un match se joue en</h3>${seg('setsToWin', s.setsToWin, [[1, '1 set'], [2, '2 sets gagnants']])}
-          <h3>Points par set</h3>${seg('points', s.points, [[7, '7'], [11, '11'], [15, '15'], [21, '21']])}`
+          <h3>Format</h3>${seg('format', s.format, [['simple', 'Simple', '1 contre 1'], ['double', 'Double', '2 contre 2'], ['ronde', 'Ronde italienne', 'équipes de 2, score cumulé en relais']])}
+          ${s.format === 'ronde' ? `<p class="explain">Rencontre entre deux équipes de 2 (ou 3) : les J2 jouent un simple, les J1 continuent le score, puis le double termine. Le score est cumulé, l’équipe qui atteint le total gagne la rencontre. J1 = le plus fort de l’équipe ; à trois, un joueur souffle à chaque rencontre et arbitre.</p>
+          <h3>Le relais</h3>${seg('relayPreset', s.relayPreset || 'unss', Object.entries(RELAYS).map(([k, [label, segs]]) => [k, label, segs.map(x => x[0] === 'd' ? 'double' : 'simple J' + x[1]).join(' → ')]))}`
+          : `<h3>Un match se joue en</h3>${seg('setsToWin', s.setsToWin, [[1, '1 set'], [2, '2 sets gagnants']])}
+          <h3>Points par set</h3>${seg('points', s.points, [[7, '7'], [11, '11'], [15, '15'], [21, '21']])}`}`
         : `<h3>Joueurs par équipe</h3>${stepper('teamSize', s.teamSize, 2, 12)}`}
         <p class="preview">${n ? `${plural(n, 'présent')} → <b>${solo() ? plural(n, 'joueur') : plural(plan.count, 'équipe')}</b>${solo() ? '' : ' de ' + [...new Set(plan.sizes)].sort((a, b) => b - a).join(' ou ')}` : 'Aucun joueur pour l’instant.'}</p>
       </section>
@@ -829,7 +851,7 @@
         <div class="teams ${solo() ? 'is-solo' : ''}">${state.teams.map(t => `
           <article class="team" data-team="${t.id}" style="--bg:${t.bg};--fg:${t.fg}">
             <header><span>${esc(t.name)}</span><small>${t.ids.length}</small>${solo() ? '' : `<button type="button" class="paint" data-paint="${t.id}" aria-label="Changer la couleur de ${esc(t.name)}">🎨</button>`}</header>
-            ${solo() ? '' : `<ul>${t.ids.map(id => `<li><button type="button" class="member" data-id="${id}" aria-pressed="${picked === id}">${face(id)}<span>${esc(nameOf(id))}</span></button></li>`).join('')}</ul>`}
+            ${solo() ? '' : `<ul>${t.ids.map((id, i) => `<li><button type="button" class="member" data-id="${id}" aria-pressed="${picked === id}">${face(id)}<span>${esc(nameOf(id))}</span>${ronde() ? `<b class="jrank">J${i + 1}</b>` : ''}</button></li>`).join('')}</ul>${ronde() && t.ids.length > 1 ? `<button type="button" class="ghost swap" data-swap="${t.id}">⇅ Échanger J1 et J2</button>` : ''}`}
           </article>`).join('')}</div>
         ${(() => { const placed = new Set(state.teams.flatMap(t => t.ids)), late = players().filter(p => !placed.has(p.id)); return late.length ? `<div class="late"><h3>Sans équipe · ${late.length}</h3><p class="hint">Arrivé${late.length > 1 ? 's' : ''} après la formation des équipes : touche un élève, puis son équipe${solo() ? '' : ''}.</p>${late.map(p => `<button type="button" class="member" data-id="${p.id}" aria-pressed="${picked === p.id}">${face(p.id)}<span>${esc(p.name)}</span></button>`).join('')}${solo() ? '<button type="button" class="ghost" id="addLate">Ajouter comme joueurs</button>' : ''}</div>` : ''; })()}
         ${embedded && !solo() ? '<button type="button" class="ghost" id="keepGroups">👥 Garder ces équipes dans le carnet</button>' : ''}
@@ -863,6 +885,7 @@
       if (picked && teamOf(picked) !== teamOf(b.dataset.id)) return;
       e.stopPropagation(); picked = picked === b.dataset.id ? null : b.dataset.id; render();
     });
+    main.querySelectorAll('[data-swap]').forEach(b => b.onclick = e => { e.stopPropagation(); const t = team(b.dataset.swap); [t.ids[0], t.ids[1]] = [t.ids[1], t.ids[0]]; save(); render(); });
     main.querySelectorAll('[data-paint]').forEach(b => b.onclick = e => { e.stopPropagation(); if (!picked) colorDialog(b.dataset.paint); });
     main.querySelectorAll('.team').forEach(card => card.onclick = () => {
       if (!picked) return;
@@ -1026,6 +1049,7 @@
   }
   function scoreDialog(matchId) {
     const m = state.tournament.matches.find(x => x.id === matchId), s = state.settings;
+    if (ronde()) return relayDialog(m);
     let sets = m.sets.length ? m.sets.map(x => [...x]) : [[0, 0]];
     const draw = () => openDialog(`
       <h2>Terrain ${m.court} · rotation ${m.slot}</h2>
@@ -1060,12 +1084,63 @@
     const q = qrcode(0, 'L'); q.addData(text); q.make();
     return q.createSvgTag({cellSize: 6, margin: 3, scalable: true});
   }
+  // Ronde italienne : le score cumulé à la fin de chaque relais ; seul le score final est obligatoire.
+  function relayDialog(m) {
+    const segs = relay(), rows = segs.map((_, i) => m.relay?.[i] ? [...m.relay[i]] : [null, null]);
+    if (m.sets.length && !m.relay) rows[rows.length - 1] = [...m.sets[0]];
+    openDialog(`<h2>Terrain ${m.court} · rotation ${m.slot}</h2>
+      <div class="score-head">${pill(m.a)}<span></span>${pill(m.b)}</div>
+      <p class="hint">Score cumulé à la fin de chaque relais. Le dernier, c’est le score final de la rencontre.</p>
+      ${segs.map((seg, i) => `<div class="score-row relay-row"><small>Relais ${i + 1} · ${relayLabel(seg, m)} · jusqu’à ${seg[2]}</small>
+        ${[0, 1].map(side => `<div class="score-side"><button type="button" data-r="${i}" data-side="${side}" data-d="-1" aria-label="Moins">−</button><input inputmode="numeric" pattern="[0-9]*" data-r="${i}" data-side="${side}" value="${rows[i][side] ?? ''}" placeholder="${i === segs.length - 1 ? '0' : '–'}" aria-label="Score cumulé"><button type="button" data-r="${i}" data-side="${side}" data-d="1" aria-label="Plus">+</button></div>`).join('<span class="dash">–</span>')}
+      </div>`).join('')}
+      <div class="forfeit"><span>Forfait :</span><button type="button" class="ghost" data-ff="a">${esc(team(m.a)?.name)}</button><button type="button" class="ghost" data-ff="b">${esc(team(m.b)?.name)}</button></div>
+      <p class="obs-msg" id="relayMsg" role="status"></p>
+      <div class="actions tight">${played(m) ? '<button type="button" class="ghost danger" id="clear">Pas encore joué</button>' : ''}<button type="button" class="ghost" data-close>Annuler</button><button type="button" class="primary" id="ok">Enregistrer</button></div>`, d => {
+      const read = () => d.querySelectorAll('input[data-r]').forEach(inp => { const v = inp.value.trim(); rows[+inp.dataset.r][+inp.dataset.side] = v === '' ? null : Math.max(0, Math.min(999, parseInt(v, 10) || 0)); });
+      d.querySelectorAll('button[data-r]').forEach(b => b.onclick = () => {
+        read(); const i = +b.dataset.r, side = +b.dataset.side, before = i ? (rows[i - 1][side] ?? 0) : 0;
+        rows[i][side] = Math.max(before, (rows[i][side] ?? before) + +b.dataset.d);
+        d.querySelector(`input[data-r="${i}"][data-side="${side}"]`).value = rows[i][side];
+      });
+      $('#clear', d)?.addEventListener('click', () => { m.sets = []; delete m.relay; delete m.ff; dialog.close(); save(); render(); });
+      d.querySelectorAll('[data-ff]').forEach(b => b.onclick = () => {
+        const last = segs.at(-1)[2]; m.ff = b.dataset.ff; m.sets = [b.dataset.ff === 'a' ? [0, last] : [last, 0]]; delete m.relay;
+        dialog.close(); if (!advance()) toast('Forfait noté'); save(); render();
+      });
+      $('#ok', d).onclick = () => {
+        read();
+        const fin = rows.at(-1);
+        if (fin[0] == null || fin[1] == null) { $('#relayMsg', d).textContent = 'Note au moins le score final (dernier relais).'; return; }
+        for (let i = 1; i < rows.length; i++) for (const side of [0, 1]) if (rows[i][side] != null && rows[i - 1][side] != null && rows[i][side] < rows[i - 1][side]) { $('#relayMsg', d).textContent = 'Le score cumulé ne peut pas baisser d’un relais à l’autre.'; return; }
+        if (fin[0] === fin[1]) { $('#relayMsg', d).textContent = 'Il faut un vainqueur : le score final ne peut pas être à égalité.'; return; }
+        m.sets = [[fin[0], fin[1]]]; m.relay = rows.map(r => [...r]); delete m.ff;
+        dialog.close(); if (!advance()) toast('Score enregistré'); save(); render();
+      };
+    });
+  }
+  // Points gagnés et perdus par un élève dans ses relais (simple J1/J2 et double).
+  function relayShare(m, id) {
+    if (!m.relay) return null;
+    const side = m.a === teamOf(id)?.id ? 0 : m.b === teamOf(id)?.id ? 1 : -1;
+    if (side < 0) return null;
+    const segs = relay(), mine = relayPlayers(side ? m.b : m.a, m), out = [];
+    let prev = [0, 0];
+    segs.forEach((seg, i) => {
+      const cur = m.relay[i];
+      if (!cur || cur[0] == null || cur[1] == null) { prev = null; return; }
+      if (prev && (seg[0] === 'd' ? mine.includes(id) : mine[seg[1] - 1] === id)) out.push({label: seg[0] === 'd' ? 'Double' : 'Simple J' + seg[1], pf: cur[side] - prev[side], pc: cur[1 - side] - prev[1 - side]});
+      prev = cur;
+    });
+    return out;
+  }
   function qrDialog(matchId) {
     const m = state.tournament.matches.find(x => x.id === matchId), s = state.settings, A = team(m.a), B = team(m.b);
     // L'ordre des joueurs est figé dans la fiche : les points perso reviennent au bon élève.
     m.qr = {a: [...A.ids], b: [...B.ids]};
     const side = t => ({n: t.name, c: t.bg, f: t.fg, j: t.ids.map(nameOf)});
-    const data = {v: 1, k: state.tournament.id, m: m.id, t: racket() ? 'r' : 'c', w: s.setsToWin, p: s.points, a: side(A), b: side(B), ar: m.roles.arbitre ? team(m.roles.arbitre).name : '', tr: m.court, ro: m.slot};
+    const data = {v: 1, k: state.tournament.id, m: m.id, t: racket() ? 'r' : 'c', w: s.setsToWin, p: s.points, a: side(A), b: side(B), ar: m.roles.arbitre ? team(m.roles.arbitre).name : '', tr: m.court, ro: m.slot,
+      ...(ronde() ? {rl: relay().map(seg => ({to: seg[2], l: seg[0] === 'd' ? 'Double' : 'Simple J' + seg[1], pa: seg[0] === 'd' ? '' : nameOf(relayPlayers(m.a, m)[seg[1] - 1]), pb: seg[0] === 'd' ? '' : nameOf(relayPlayers(m.b, m)[seg[1] - 1])}))} : {})};
     // Les données sont après le « # » : elles ne partent jamais sur Internet, la page de marque les lit sur l'appareil.
     const url = new URL('marque.html', location.href).href.split('#')[0] + '#' + b64(JSON.stringify(data));
     save();
@@ -1086,6 +1161,8 @@
     const m = state.tournament.matches.find(x => x.id === r.m);
     if (!m) return 'Match introuvable.';
     m.sets = (r.s || []).map(x => [Math.max(0, +x[0] || 0), Math.max(0, +x[1] || 0)]).slice(0, 5);
+    if (Array.isArray(r.rl)) m.relay = r.rl.slice(0, 4).map(x => x && x[0] != null && x[1] != null ? [Math.max(0, +x[0] || 0), Math.max(0, +x[1] || 0)] : [null, null]); else delete m.relay;
+    delete m.ff;
     m.players = {};
     [['a', 'pa'], ['b', 'pb']].forEach(([side, key]) => Object.entries(r[key] || {}).forEach(([i, pts]) => { const id = (m.qr?.[side] || team(m[side])?.ids || [])[+i]; if (id && +pts > 0) m.players[id] = Math.min(999, +pts); }));
     advance(); save();
@@ -1320,7 +1397,7 @@
         ${racket() && r?.pf + r?.pc ? `<div><b>${Math.round(100 * r.pf / (r.pf + r.pc))} %</b><small>points gagnés</small></div>` : ''}${f.scored ? `<div><b>${f.scored}</b><small>pts perso</small></div>` : ''}
       </div>
       <h3>Matchs du jour</h3>
-      ${f.games.length ? `<ul class="games">${f.games.map(g => `<li class="is-${g.o.res}"><span class="res">${{V: 'Gagné', N: 'Nul', D: 'Perdu'}[g.o.res]}</span><span>Rot. ${g.m.slot} · T${g.m.court} · contre <b>${esc(g.other.name)}</b></span><b>${esc(g.score)}</b>${g.mine ? `<small>${g.mine} pt${g.mine > 1 ? 's' : ''} perso</small>` : ''}</li>`).join('')}</ul>` : '<p class="hint">Aucun match joué pour l’instant.</p>'}
+      ${f.games.length ? `<ul class="games">${f.games.map(g => `<li class="is-${g.o.res}"><span class="res">${{V: 'Gagné', N: 'Nul', D: 'Perdu'}[g.o.res]}</span><span>Rot. ${g.m.slot} · T${g.m.court} · contre <b>${esc(g.other.name)}</b></span><b>${esc(g.score)}</b>${g.relay?.length ? `<small>Mes relais : ${g.relay.map(x => `${x.label} ${x.pf}–${x.pc} (${x.pf - x.pc > 0 ? '+' : ''}${x.pf - x.pc})`).join(' · ')}</small>` : ''}${g.mine ? `<small>${g.mine} pt${g.mine > 1 ? 's' : ''} perso</small>` : ''}</li>`).join('')}</ul>` : '<p class="hint">Aucun match joué pour l’instant.</p>'}
       ${f.obs?.length ? `<h3>Fiches d’observation</h3>${f.obs.map(o => `<details class="obs-entry"><summary><b>${esc(obsTpl(o.kind).title)}</b> · rot. ${o.m?.slot || '?'}${o.about ? ' · observe ' + esc(team(o.about)?.name || '') : ''}<br><small>${esc(ObsForm.summary(obsTpl(o.kind), o.d))}</small></summary><table class="obs-table">${ObsForm.details(obsTpl(o.kind), o.d).map(([l, v]) => `<tr><td>${esc(l)}</td><td>${esc(v)}</td></tr>`).join('')}</table></details>`).join('')}` : ''}
       ${f.phases.length ? `<h3>Tours précédents</h3><ul class="games">${f.phases.map(ph => `<li><span>Tour ${ph.n} · ${ph.pool}</span><b>${nth(ph.rank)} sur ${ph.size}</b>${ph.move ? `<small>${ph.move === 'up' ? '⬆ monte' : '⬇ descend'}</small>` : ''}</li>`).join('')}</ul>` : ''}
       ${Object.values(f.roles).some(x => x.length) ? `<h3>Rôles</h3><p>${[['arbitre', '🟨 Arbitre'], ['marqueur', '📋 Marqueur'], ['coach', '🗣️ Coach']].filter(([k]) => f.roles[k].length).map(([k, l]) => `${l} : rotation ${f.roles[k].join(', ')}`).join('<br>')}</p>` : ''}` : '<p class="hint">Pas dans une équipe aujourd’hui.</p>'}

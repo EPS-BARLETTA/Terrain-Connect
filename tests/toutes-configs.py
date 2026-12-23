@@ -13,7 +13,7 @@ CHECK=r"""(cfg)=>{
   const ids=new Set(teams.flatMap(t=>t.ids)); if(ids.size!==cfg.n) fail('élèves perdus ou en double dans les équipes '+ids.size+'/'+cfg.n);
   if(teams.some(t=>!t.ids.length)) fail('équipe vide');
   T.build(); let t=S().tournament; if(!t) return out.concat('pas de tournoi');
-  const racket=cfg.settings.sport==='raquette', sets=()=>{ if(racket){const w=cfg.settings.setsToWin,a=[];let wa=0,wb=0;while(wa<w&&wb<w){const A=rnd()<.5;a.push(A?[11,Math.floor(rnd()*10)]:[Math.floor(rnd()*10),11]);A?wa++:wb++}return a} return [[Math.floor(rnd()*6),Math.floor(rnd()*6)]] };
+  const racket=cfg.settings.sport==='raquette', sets=()=>{ if(cfg.settings.format==='ronde'){const x=Math.floor(rnd()*30);return rnd()<.5?[[31,x]]:[[x,31]]} if(racket){const w=cfg.settings.setsToWin,a=[];let wa=0,wb=0;while(wa<w&&wb<w){const A=rnd()<.5;a.push(A?[11,Math.floor(rnd()*10)]:[Math.floor(rnd()*10),11]);A?wa++:wb++}return a} return [[Math.floor(rnd()*6),Math.floor(rnd()*6)]] };
   const checkSlots=()=>{ const by={}; for(const m of S().tournament.matches){ if(m.a===m.b) fail('match contre soi-même '+m.id); if(!teams.find(x=>x.id===m.a)||!teams.find(x=>x.id===m.b)) fail('équipe inconnue '+m.id); (by[m.slot]=by[m.slot]||[]).push(m) }
     for(const [k,ms] of Object.entries(by)){ const used=new Set(); if(ms.length>cfg.settings.courts) fail('trop de matchs dans la rotation '+k);
       const courts=new Set(ms.map(m=>m.court)); if(courts.size!==ms.length) fail('deux matchs sur le même terrain, rotation '+k);
@@ -57,8 +57,8 @@ def cfg(i):
     else:
         plan=R.choice(['poules','italienne','montee','defi','suisse','atp','max'])
         n=R.randint(3,26) if plan!='italienne' else R.randint(3,14)
-        st=dict(sport=sport,format=R.choice(['simple','simple','double']),courts=R.randint(1,8),plan=plan,poolSize=R.randint(2,7),rotations=R.randint(1,9),setsToWin=R.choice([1,2]),levelPools=R.random()<.5,mode='aleatoire')
-    if st.get('format')=='double' and n<4: n=4
+        st=dict(sport=sport,format=R.choice(['simple','simple','double','ronde']),courts=R.randint(1,8),plan=plan,poolSize=R.randint(2,7),rotations=R.randint(1,9),setsToWin=R.choice([1,2]),levelPools=R.random()<.5,mode='aleatoire')
+    if st.get('format') in ('double','ronde') and n<4: n=4
     st['roles']=dict(arbitre=R.random()<.6,marqueur=R.random()<.3,coach=R.random()<.3)
     st['scoring']='prof'
     return dict(n=n,settings=st,seed=R.randint(1,10**6),updown=R.choice([None,0,1,2]))

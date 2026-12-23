@@ -15,7 +15,9 @@
     return;
   }
   const racket = match.t === 'r', KEY = 'terrain-connect-marque-' + match.k + '-' + match.m;
-  const blank = () => ({sets: [[0, 0]], pa: {}, pb: {}, undo: [], done: false});
+  const blank = () => ({sets: [[0, 0]], pa: {}, pb: {}, undo: [], done: false, seg: 0, rl: []});
+  // Ronde italienne : un seul score cumulé, en relais (simple J2, simple J1, double).
+  const relay = Array.isArray(match.rl) && match.rl.length ? match.rl : null;
   let s;
   try { s = JSON.parse(localStorage.getItem(KEY)) || blank(); } catch { s = blank(); }
   const keep = () => { try { localStorage.setItem(KEY, JSON.stringify(s)); } catch {} };
@@ -27,7 +29,7 @@
     if (s.done) return;
     const x = cur();
     if (d < 0 && x[side] === 0) return;
-    s.undo.push(JSON.stringify({sets: s.sets, pa: s.pa, pb: s.pb}));
+    s.undo.push(JSON.stringify({sets: s.sets, pa: s.pa, pb: s.pb, seg: s.seg, rl: s.rl}));
     s.undo = s.undo.slice(-60);
     x[side] += d;
     if (player !== undefined) { const map = side ? s.pb : s.pa; map[player] = Math.max(0, (map[player] || 0) + d); }
@@ -42,19 +44,21 @@
 
   function draw() {
     const x = cur(), sides = [match.a, match.b];
-    const over = racket && setOver(x), finished = racket && (won(0) >= match.w || won(1) >= match.w);
+    const seg = relay?.[s.seg || 0], segOver = relay && Math.max(x[0], x[1]) >= seg.to, lastSeg = relay && (s.seg || 0) === relay.length - 1;
+    const over = !relay && racket && setOver(x), finished = relay ? segOver && lastSeg : racket && (won(0) >= match.w || won(1) >= match.w);
     root.innerHTML = `
       <header class="marque-head"><b>Terrain ${esc(match.tr)}</b><span>Rotation ${esc(match.ro)}</span>${match.ar ? `<span>Arbitre : ${esc(match.ar)}</span>` : ''}</header>
-      ${racket ? `<p class="sets-line">${s.sets.map((y, i) => `<span class="${i === s.sets.length - 1 ? 'is-current' : ''}">Set ${i + 1} : ${y[0]}–${y[1]}</span>`).join('')}</p>` : ''}
+      ${relay ? `<p class="sets-line">${relay.map((r, i) => `<span class="${i === (s.seg || 0) ? 'is-current' : ''}">${i + 1}. ${r.l}${r.pa ? ` · ${r.pa} – ${r.pb}` : ''} · jusqu’à ${r.to}${s.rl?.[i] ? ` ✓ ${s.rl[i][0]}–${s.rl[i][1]}` : ''}</span>`).join('')}</p>` : racket ? `<p class="sets-line">${s.sets.map((y, i) => `<span class="${i === s.sets.length - 1 ? 'is-current' : ''}">Set ${i + 1} : ${y[0]}–${y[1]}</span>`).join('')}</p>` : ''}
       <div class="board">${sides.map((t, side) => `
         <section class="half" style="--bg:${esc(t.c)};--fg:${esc(t.f)}">
           <h2>${esc(t.n)}</h2>
           <button type="button" class="tap" data-side="${side}" aria-label="Un point pour ${esc(t.n)}" ${s.done ? 'disabled' : ''}><output>${x[side]}</output><small>${s.done ? '' : 'touche pour +1'}</small></button>
-          ${racket ? `<p class="won">${won(side)} set${won(side) > 1 ? 's' : ''} gagné${won(side) > 1 ? 's' : ''}</p>` : `
+          ${relay ? '' : racket ? `<p class="won">${won(side)} set${won(side) > 1 ? 's' : ''} gagné${won(side) > 1 ? 's' : ''}</p>` : `
           <div class="scorers">${t.j.map((name, i) => `<button type="button" data-side="${side}" data-player="${i}" ${s.done ? 'disabled' : ''}>${esc(name)}<b>${(side ? s.pb : s.pa)[i] || ''}</b></button>`).join('')}</div>`}
           <button type="button" class="minus" data-side="${side}" data-d="-1" ${s.done ? 'disabled' : ''}>−1</button>
         </section>`).join('')}</div>
       ${racket ? '' : '<p class="hint center">Touche le prénom de l’élève qui marque : le point compte pour lui et pour son équipe.</p>'}
+      ${relay && segOver && !lastSeg && !s.done ? `<div class="banner">Fin du relais ${(s.seg || 0) + 1} · ${x[0]}–${x[1]} <button type="button" class="primary" id="nextSeg">Relais suivant : ${relay[(s.seg || 0) + 1].l}</button></div>` : ''}
       ${over && !finished && !s.done ? `<div class="banner">Set gagné par <b>${esc(sides[x[0] > x[1] ? 0 : 1].n)}</b> <button type="button" class="primary" id="nextSet">Set suivant</button></div>` : ''}
       <div class="actions tight">
         <button type="button" class="ghost" id="undo" ${s.undo.length && !s.done ? '' : 'disabled'}>↶ Annuler</button>
@@ -66,16 +70,18 @@
     root.querySelectorAll('.minus').forEach(b => b.onclick = () => add(+b.dataset.side, undefined, -1));
     $('#undo')?.addEventListener('click', undo);
     $('#nextSet')?.addEventListener('click', () => { s.sets.push([0, 0]); keep(); draw(); });
+    $('#nextSeg')?.addEventListener('click', () => { s.undo.push(JSON.stringify({sets: s.sets, pa: s.pa, pb: s.pb, seg: s.seg, rl: s.rl})); s.rl = [...(s.rl || [])]; s.rl[s.seg || 0] = [...cur()]; s.seg = (s.seg || 0) + 1; keep(); draw(); });
     $('#finish')?.addEventListener('click', () => {
       if (!confirm('Le match est terminé ? Tu vas montrer le résultat au prof.')) return;
       // Un set commencé à 0–0 n'est pas compté.
-      if (s.sets.length > 1 && cur()[0] + cur()[1] === 0) s.sets.pop();
+      if (!relay && s.sets.length > 1 && cur()[0] + cur()[1] === 0) s.sets.pop();
+      if (relay) { s.rl = [...(s.rl || [])]; s.rl[s.seg || 0] = [...cur()]; }
       s.done = true; keep(); draw(); window.scrollTo({top: document.body.scrollHeight, behavior: 'smooth'});
     });
     $('#reopen')?.addEventListener('click', () => { s.done = false; keep(); draw(); });
   }
   function result() {
-    const payload = 'TC1.' + b64(JSON.stringify({k: match.k, m: match.m, s: s.sets, pa: s.pa, pb: s.pb}));
+    const payload = 'TC1.' + b64(JSON.stringify({k: match.k, m: match.m, s: s.sets, pa: s.pa, pb: s.pb, ...(relay ? {rl: relay.map((_, i) => s.rl?.[i] || null).map(x => x || [null, null])} : {})}));
     const q = qrcode(0, 'M'); q.addData(payload); q.make();
     return `<section class="card result">
       <h2>Montre ce code au prof</h2>
