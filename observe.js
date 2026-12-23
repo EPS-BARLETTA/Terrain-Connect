@@ -16,10 +16,11 @@
     out.hidden = false; form.hidden = true;
     out.innerHTML = `<h2>Montre ce code au prof</h2><div class="qr">${q.createSvgTag({cellSize: 6, margin: 3, scalable: true})}</div>
       <p class="center">${result.e.length} fiche${result.e.length > 1 ? 's' : ''} · ${p.tpl.title}</p>
-      <div class="actions"><button type="button" class="ghost" id="again">Corriger la fiche</button></div>`;
+      <div class="actions">${Fiche.button()}<button type="button" class="ghost" id="again">Corriger la fiche</button></div>`;
+    Fiche.wire(out, KEY, () => { out.hidden = true; form.hidden = false; ObsForm.render(form, p, done); });
     document.getElementById('again').onclick = () => { out.hidden = true; form.hidden = false; ObsForm.render(form, p, done); };
   }
-  function done(result) { try { localStorage.setItem(KEY, JSON.stringify(result)); } catch {} show(result); }
+  function done(result) { Fiche.save(KEY, result); show(result); }
   let saved = null;
   try { saved = JSON.parse(localStorage.getItem(KEY)); } catch {}
   if (saved?.e?.length) show(saved); else ObsForm.render(form, p, done);

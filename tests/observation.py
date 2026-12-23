@@ -30,11 +30,16 @@ try:
    # Auto-analyse côté A sur l'appareil de l'élève
    d.locator('[data-oqr="2"]').click(); p.wait_for_timeout(150)
    with c.expect_page() as np: d.locator('#obsOpen').click()
-   s=np.value; s.wait_for_load_state(); s.wait_for_timeout(200)
+   s=np.value; s.wait_for_load_state(); s.on('dialog',lambda x:x.accept()); s.wait_for_timeout(200)
    s.locator('[data-who="0"]').click(); s.locator('[data-star="4"]').click(); s.locator('[data-crit="0"][data-lv="2"]').click(); s.locator('[data-ch="1"]').click()
    s.locator('#obsNext').click(); s.locator('[data-who="1"]').click(); s.locator('[data-star="2"]').click(); s.fill('#obsText','Mieux défendre')
    s.screenshot(path=f'{SH}/{vn}-obs-auto-eleve.png',full_page=True)
    s.locator('#obsDone').click(); s.wait_for_timeout(200); s.locator('#result .qr').screenshot(path=f'{SH}/obsqr.png'); s.screenshot(path=f'{SH}/{vn}-obs-auto-qr.png',full_page=True)
+   s.reload(); s.wait_for_timeout(200); assert s.locator('#result .qr').count()==1   # la fiche est gardée tant qu'on ne la vide pas
+   nk=s.evaluate("Object.keys(localStorage).filter(k=>k.startsWith('terrain-connect-obs-')).length")
+   s.click('#ficheReset'); s.wait_for_timeout(150); assert '✓ Fiche transmise' in s.inner_text('body') and s.evaluate("Object.keys(localStorage).filter(k=>k.startsWith('terrain-connect-obs-')).length")==nk-1, ('reset obs', nk, s.inner_text('body')[:200], s.evaluate('Object.keys(localStorage)'))
+   s.screenshot(path=f'{SH}/{vn}-fiche-transmise-obs.png'); s.click('#ficheAgain'); s.wait_for_timeout(150); assert s.locator('#result .qr').count()==0 and s.locator('#obsDone').count()==1, 'nouvelle fiche obs'
+   s.reload(); s.wait_for_timeout(200); assert s.locator('#result .qr').count()==0, 'fiche vide après rechargement'
    png='data:image/png;base64,'+base64.b64encode(open(f'{SH}/obsqr.png','rb').read()).decode()
    txt=p.evaluate("""src=>new Promise(r=>{const i=new Image();i.onload=()=>{const c=document.createElement('canvas');c.width=i.width;c.height=i.height;const x=c.getContext('2d');x.drawImage(i,0,0);r(jsQR(x.getImageData(0,0,i.width,i.height).data,i.width,i.height)?.data)};i.src=src})""",png)
    assert txt and txt.startswith('TC1O.'), txt

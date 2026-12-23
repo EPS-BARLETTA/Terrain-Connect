@@ -20,7 +20,7 @@
   const relay = Array.isArray(match.rl) && match.rl.length ? match.rl : null;
   let s;
   try { s = JSON.parse(localStorage.getItem(KEY)) || blank(); } catch { s = blank(); }
-  const keep = () => { try { localStorage.setItem(KEY, JSON.stringify(s)); } catch {} };
+  const keep = () => Fiche.save(KEY, s);
   const cur = () => s.sets[s.sets.length - 1];
   const won = side => s.sets.filter((x, i) => (i < s.sets.length - 1 || setOver(x)) && x[side] > x[1 - side]).length;
   const setOver = x => Math.max(x[0], x[1]) >= match.p && Math.abs(x[0] - x[1]) >= 2;
@@ -82,6 +82,7 @@
       s.done = true; keep(); draw(); window.scrollTo({top: document.body.scrollHeight, behavior: 'smooth'});
     });
     $('#reopen')?.addEventListener('click', () => { s.done = false; keep(); draw(); });
+    Fiche.wire(root, KEY, () => { s = blank(); draw(); });
   }
   function result() {
     const payload = 'TC1.' + b64(JSON.stringify({k: match.k, m: match.m, s: s.sets, pa: s.pa, pb: s.pb, ...(relay ? {rl: relay.map((_, i) => s.rl?.[i] || null).map(x => x || [null, null])} : {})}));
@@ -90,6 +91,7 @@
       <h2>Montre ce code au prof</h2>
       <div class="qr">${q.createSvgTag({cellSize: 8, margin: 3, scalable: true})}</div>
       <p class="center"><b>${esc(match.a.n)}</b> ${s.sets.map(y => `${y[0]}–${y[1]}`).join(' · ')} <b>${esc(match.b.n)}</b></p>
+      <div class="actions">${Fiche.button()}</div>
     </section>`;
   }
   draw();

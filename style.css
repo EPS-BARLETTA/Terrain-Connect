@@ -327,3 +327,7 @@ body.observe { background: var(--bg); }
   .print-page td.box { min-width: 22mm; text-align: center; }
   .print-note { margin-top: 5mm; font-size: 10pt; }
 }
+
+/* Fiche transmise */
+.fiche-sent h2{color:#1e7a46}
+#ficheReset{margin-right:.5rem}

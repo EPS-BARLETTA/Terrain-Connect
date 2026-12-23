@@ -34,6 +34,10 @@ try:
    s.click('#gmDone'); s.wait_for_timeout(200); s.locator('#result .qr').screenshot(path=f'{SH}/gqr.png'); s.screenshot(path=f'{SH}/{vn}-groupe-qr.png',full_page=True)
    png='data:image/png;base64,'+base64.b64encode(open(f'{SH}/gqr.png','rb').read()).decode()
    txt=p.evaluate(DECODE,png); assert txt and txt.startswith('TC1G.'), txt
+   s.reload(); s.wait_for_timeout(200); assert s.locator('#result .qr').count()==1   # la fiche est gardée tant qu'on ne la vide pas
+   s.click('#ficheReset'); s.wait_for_timeout(150); assert '✓ Fiche transmise' in s.inner_text('body') and not s.evaluate("Object.keys(localStorage).some(k=>k.startsWith('terrain-connect-groupe-'))"), 'reset groupe'
+   s.screenshot(path=f'{SH}/{vn}-fiche-transmise-groupe.png'); s.click('#ficheAgain'); s.wait_for_timeout(150); assert s.locator('#result .qr').count()==0 and s.locator('.gm').count()==3 and s.locator('.gm[data-new="1"]').count()==0 and s.locator('.gm input').first.input_value()=='', 'nouvelle fiche groupe'
+   s.reload(); s.wait_for_timeout(200); assert s.locator('#result .qr').count()==0, 'fiche vide après rechargement'
    p.keyboard.press('Escape')
    res=p.evaluate('t=>{const r=TerrainConnect.importSheet(t);return typeof r==="string"?r:r.msg}',txt); assert '4 scores reçus dont 1 match ajouté' in res, res
    assert p.evaluate('TerrainConnect.importSheet') and '4 scores' in p.evaluate('t=>{const r=TerrainConnect.importSheet(t);return r.msg}',txt)   # rescan : pas de doublon
