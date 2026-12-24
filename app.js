@@ -1860,7 +1860,7 @@
       <header class="coop-bar">
         <div><h2>🤝 ${order.map(id => esc(c.th[id].name)).join(' · ')}</h2><small>${plural(c.entries.length, 'défi')} · ${plural(list.length, 'élève')}</small></div>
         ${cfg.minutes ? `<button type="button" class="coop-clock ${coopTimer.running ? 'is-on' : ''} ${coopTimer.left <= 0 ? 'is-end' : ''}" id="coopClockBtn" aria-label="Minuteur"><span id="coopClock">${mmssCoop(coopTimer.left)}</span><small>${coopTimer.running ? '⏸ pause' : coopTimer.left <= 0 ? 'terminé · relancer' : '▶ lancer'}</small></button>` : ''}
-        <div class="coop-tools"><button type="button" class="ghost" id="coopUndo" ${c.entries.length ? '' : 'disabled'}>↶ Annuler le dernier</button><button type="button" class="ghost" id="coopRank">🏆 Classement</button><button type="button" class="primary" id="coopFull">${coopFull ? '✕ Quitter le plein écran' : '⛶ Plein écran'}</button></div>
+        <div class="coop-tools"><button type="button" class="ghost" id="coopUndo" ${c.entries.length ? '' : 'disabled'}>↶ Annuler le dernier</button><button type="button" class="ghost" id="coopRank">🏆 Classement</button><button type="button" class="ghost" data-totour>🏸 Passer au tournoi</button><button type="button" class="primary" id="coopFull">${coopFull ? '✕ Quitter le plein écran' : '⛶ Plein écran'}</button></div>
       </header>
       <p class="coop-help">${!A ? '<b>1.</b> Touche le premier élève' : !B ? `<b>2.</b> Touche le partenaire de <b>${esc(nameOf(A))}</b>${sugg.length ? ` · conseillés : ${sugg.map(first).join(', ')}` : ''}` : '<b>3.</b> Touche le niveau réussi'}</p>
       ${coopLast && !A ? `<p class="coop-last">✓ ${first(coopLast.a)} + ${first(coopLast.b)} → ${coopLast.l ? `${esc(entryTheme(coopLast, c).name)} niveau ${coopLast.l}` : 'aucun niveau'}. Prochains partenaires : <b>${first(coopLast.a)}</b> avec ${suggestFor(coopLast.a, st, met).map(first).join(', ') || '—'} · <b>${first(coopLast.b)}</b> avec ${suggestFor(coopLast.b, st, met).map(first).join(', ') || '—'}</p>` : ''}
@@ -1892,6 +1892,17 @@
     $('#coopRank').onclick = () => go('classement');
     $('#coopFull').onclick = () => { coopFullscreen(!coopFull); render(); };
     $('#coopClockBtn')?.addEventListener('click', coopTimerToggle);
+    wireToTour();
+  }
+  // Après l'échauffement : on passe au tournoi sans revenir au carnet. Les défis du jour restent gardés.
+  function wireToTour() {
+    main.querySelectorAll('[data-totour]').forEach(b => b.onclick = () => {
+      clearInterval(coopTimer.id); coopTimer.running = false; coopTimer.id = 0;
+      coopFullscreen(false); coopBig = false;
+      state.settings.session = 'tournoi'; save();
+      go(state.tournament && !state.tournament.closed ? 'matchs' : 'reglages');
+      toast('Mode tournoi · les défis du jour sont gardés');
+    });
   }
   // ---------- Classement, écran de classe, tableur ----------
   let coopBig = false, coopFont = 1;
@@ -1906,6 +1917,7 @@
         ${coopBig ? '<button type="button" class="ghost" id="fsMinus">A−</button><button type="button" class="ghost" id="fsPlus">A+</button>' : ''}
         <button type="button" class="ghost" id="coopBig">${coopBig ? '✕ Fermer l’écran de classe' : '📺 Écran de classe'}</button>
         <button type="button" class="ghost" id="coopCsv">📊 Tableur</button>
+        <button type="button" class="ghost" data-totour>🏸 Passer au tournoi</button>
         <button type="button" class="primary" id="coopBack">← Saisie</button></div></div>
       <p class="hint">Score : ${{somme: 'total des défis', meilleur: 'meilleur défi', moyenne: 'moyenne des défis', nmeilleurs: `les ${cfg.nBest || 5} meilleurs défis`}[cfg.score]}. ${plural(c.entries.length, 'défi')} · ${plural(met.size, 'binôme')} différent${met.size > 1 ? 's' : ''} sur ${n * (n - 1) / 2} possibles.</p>
       <div class="coop-dist">${['Aucun', 'Niveau 1', 'Niveau 2', 'Niveau 3'].map((l, i) => `<div style="--lv:${LVL_COLORS[i]}"><b>${dist[i]}</b><small>${l}</small><span><i style="width:${Math.round(100 * dist[i] / total)}%"></i></span></div>`).join('')}</div>
@@ -1916,6 +1928,7 @@
     </section>`;
     main.querySelectorAll('tr[data-id]').forEach(tr => tr.onclick = () => personDialog(tr.dataset.id));
     $('#coopBack').onclick = () => go('matchs');
+    wireToTour();
     $('#coopBig').onclick = () => { coopBig = !coopBig; coopFullscreen(coopBig); render(); };
     $('#fsPlus')?.addEventListener('click', () => { coopFont = Math.min(2, coopFont + .15); render(); });
     $('#fsMinus')?.addEventListener('click', () => { coopFont = Math.max(.8, coopFont - .15); render(); });

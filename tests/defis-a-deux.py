@@ -92,6 +92,12 @@ try:
       p.locator('.coop-cycle').screenshot(path=f'{SH}/{vn}-defis-cycle.png')
       with p.expect_download() as dl: p.click('#coopCycleCsv')
       rows = list(csv.reader(io.StringIO(open(dl.value.path(), encoding='utf-8-sig').read()), delimiter=';')); assert rows[0][1] == 'Niveau (1 à 4)' and any(r[0] == 'Léa Martin' and r[1] == '3' for r in rows), rows[:3]
+      # depuis l'écran de saisie en plein écran : passer au tournoi sans revenir au carnet
+      p.evaluate("document.querySelector('[data-step=matchs]').click()"); p.wait_for_timeout(100); p.click('#coopFull'); p.wait_for_timeout(80)
+      assert not p.locator('#steps').is_visible(); p.click('[data-totour]'); p.wait_for_timeout(150)
+      assert p.locator('#steps').is_visible() and p.locator('#toTeams').count() == 1 and p.evaluate('TerrainConnect.state.settings.session') == 'tournoi'
+      assert p.evaluate('TerrainConnect.state.coop.entries.length') == 5   # les défis du jour restent
+      p.click('[data-name=session] [data-value=coop]'); p.wait_for_timeout(100)
       # retour au tournoi : les étapes habituelles reviennent
       p.evaluate("document.querySelector('[data-step=reglages]').click()"); p.click('[data-name=session] [data-value=tournoi]'); p.wait_for_timeout(100)
       assert p.locator('#toTeams').count() == 1 and 'Matchs' in p.inner_text('#steps [data-step=matchs]')
