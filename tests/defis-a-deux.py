@@ -18,9 +18,14 @@ try:
       assert not p.locator('#steps [data-step=equipes]').is_enabled()
       # tennis de table : les niveaux proposés changent ; on renomme un niveau et on change ses points
       p.click('[data-name="coop.act"] [data-value=tennisdetable]'); p.wait_for_timeout(100)
-      assert 'Coup droit' in p.locator('[data-lvl="0"][data-f=n]').input_value()
+      assert 'Coup droit' in p.inner_text('.coop-themes') and p.locator('[data-lvl="0"][data-f=n]').input_value() == '10 coups droits'
+      assert p.locator('[data-theme]').count() == 5 and p.locator('.coop-theme').count() == 1
       p.locator('[data-lvl="2"][data-f=n]').fill('Top spin'); p.locator('[data-lvl="2"][data-f=n]').dispatch_event('change')
-      p.locator('[data-name="coop.levels.2.p"] button[data-d="1"]').click(); p.wait_for_timeout(80)   # niveau 3 = 4 points
+      p.locator('[data-lvl="2"][data-f=p]').fill('4'); p.locator('[data-lvl="2"][data-f=p]').dispatch_event('change'); p.wait_for_timeout(80)   # niveau 3 = 4 points
+      assert p.evaluate("TerrainConnect.state.settings.coop.custom['tt.cd'].levels[2].p") == 4   # gardé dans « Mes défis »
+      p.click('[data-name="coop.act"] [data-value=pickleball]'); p.wait_for_timeout(80); assert 'Dinks' in p.inner_text('.coop-themes')
+      p.click('[data-name="coop.act"] [data-value=tennisdetable]'); p.wait_for_timeout(80)
+      assert p.locator('[data-lvl="2"][data-f=n]').input_value() == 'Top spin'   # ta version revient
       p.locator('.coop-set').screenshot(path=f'{SH}/{vn}-defis-reglages.png')
       p.click('#coopGo'); p.wait_for_timeout(200)
       assert p.locator('.coop-tile').count() == 8 and 'Défis' in p.inner_text('#steps [data-step=matchs]')
@@ -57,7 +62,7 @@ try:
       rows = list(csv.reader(io.StringIO(open(dl.value.path(), encoding='utf-8-sig').read()), delimiter=';')); assert rows[1][1] == 'Léa Martin' and rows[1][-1] == '6', rows[:2]
       # score « meilleur défi »
       p.evaluate("document.querySelector('[data-step=reglages]').click()"); p.click('[data-name="coop.score"] [data-value=meilleur]'); p.evaluate("document.querySelector('[data-step=classement]').click()"); p.wait_for_timeout(100)
-      assert 'Léa Martin' in p.locator('.coop-rank tbody tr').first.inner_text() and p.locator('.coop-rank tbody tr').first.locator('td').last.inner_text() == '4'
+      assert 'Léa Martin' in p.locator('.coop-rank tbody tr').first.inner_text() and p.locator('.coop-rank tbody tr').first.locator('td').nth(-2).inner_text() == '4'
       # fiche élève, fiches élèves, suivi
       p.locator('.coop-rank tbody tr').first.click(); p.wait_for_timeout(100); d = p.inner_text('#dialog').lower(); assert 'défis à deux' in d and 'top spin' in d, d[:600]
       p.evaluate("document.querySelector('dialog').close()")
@@ -67,6 +72,26 @@ try:
       # rechargement : tout est gardé
       p.reload(); p.wait_for_timeout(300); p.evaluate("document.querySelector('[data-step=matchs]').click()"); p.wait_for_timeout(100)
       assert p.locator('.coop-tile').count() == 8 and p.evaluate('TerrainConnect.state.coop.entries.length') == 4
+      # niveau de l'élève : Léa a réussi N2 et N3 une fois chacun → avec « acquis à 1 réussite », niveau 3 acquis
+      p.evaluate("document.querySelector('[data-step=reglages]').click()"); p.locator('[data-name="coop.validate"] button[data-d="-1"]').click(); p.wait_for_timeout(80)
+      lid = p.evaluate("TerrainConnect.state.roster.find(r=>r.name==='Léa Martin').id")
+      lv = p.evaluate("id=>TerrainConnect.test.coopLevel(id)", lid); assert lv['deg'] == 4 and lv['acquired']['Coup droit'] == 3, lv
+      p.locator('[data-name="coop.validate"] button[data-d="1"]').click(); p.wait_for_timeout(80)
+      lv = p.evaluate("id=>TerrainConnect.test.coopLevel(id)", lid); assert lv['deg'] == 3 and lv['acquired']['Coup droit'] == 2, lv   # 2 réussites ≥ N2
+      # deux thèmes le même jour : une ligne de niveaux par thème
+      p.click('[data-theme="tt.revers"]'); p.wait_for_timeout(80); assert p.locator('.coop-theme').count() == 2
+      p.click('#coopGo'); p.wait_for_timeout(150)
+      assert 'Revers' in p.inner_text('.coop-bar') and p.locator('#coopClockBtn').count() == 1
+      p.click('#coopClockBtn'); p.wait_for_timeout(1300); assert p.locator('.coop-clock.is-on').count() == 1 and p.inner_text('#coopClock') != '10:00'
+      p.click('#coopClockBtn'); p.wait_for_timeout(100)
+      tile('Hugo Laurent').click(); tile('Sami Moreau').click(); assert p.locator('.coop-trow').count() == 2
+      p.locator('.coop-trow').nth(1).locator('[data-lv="1"]').click(); p.wait_for_timeout(100)
+      e = p.evaluate('TerrainConnect.state.coop.entries.at(-1)'); assert e['th'] == 'tt.revers' and e['l'] == 1, e
+      p.evaluate("document.querySelector('[data-step=suivi]').click()"); p.wait_for_timeout(120)
+      cyc = p.inner_text('.coop-cycle'); assert 'Revers' in cyc and 'Coup droit' in cyc and 'Maîtrise' in cyc, cyc[:500]
+      p.locator('.coop-cycle').screenshot(path=f'{SH}/{vn}-defis-cycle.png')
+      with p.expect_download() as dl: p.click('#coopCycleCsv')
+      rows = list(csv.reader(io.StringIO(open(dl.value.path(), encoding='utf-8-sig').read()), delimiter=';')); assert rows[0][1] == 'Niveau (1 à 4)' and any(r[0] == 'Léa Martin' and r[1] == '3' for r in rows), rows[:3]
       # retour au tournoi : les étapes habituelles reviennent
       p.evaluate("document.querySelector('[data-step=reglages]').click()"); p.click('[data-name=session] [data-value=tournoi]'); p.wait_for_timeout(100)
       assert p.locator('#toTeams').count() == 1 and 'Matchs' in p.inner_text('#steps [data-step=matchs]')

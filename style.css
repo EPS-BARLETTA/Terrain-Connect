@@ -439,3 +439,25 @@ body.coop-full main { max-width: none; padding-top: 8px; }
 .coop-rank.is-big { font-size: calc(1.25rem * var(--fs)); }
 .coop-rank.is-big .standings td, .coop-rank.is-big .standings th { padding: .5em .6em; }
 .coop-rank .face { width: 28px; height: 28px; vertical-align: middle; }
+
+/* Défis à deux : thèmes, minuteur, niveaux de maîtrise */
+.coop-themes button[aria-pressed=true] { background: #123a5c; color: #fff; border-color: #123a5c; }
+.coop-theme { margin: 10px 0; padding: 10px 12px; border-radius: 14px; border: 1px solid var(--line); background: #fbfcfd; }
+.coop-theme summary { cursor: pointer; display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; }
+.coop-theme summary small { color: var(--muted); }
+.coop-level label:last-of-type input { width: 70px; }
+.coop-clock { display: grid; justify-items: center; min-width: 120px; padding: 6px 14px; border-radius: 14px; border: 2px solid #123a5c; background: #fff; }
+.coop-clock span { font-size: 2rem; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1.1; }
+.coop-clock small { color: var(--muted); font-weight: 700; }
+.coop-clock.is-on { background: #123a5c; color: #fff; }
+.coop-clock.is-on small { color: #dbe7f2; }
+.coop-clock.is-end { border-color: #b42318; color: #b42318; }
+.coop-trow h3 { margin: 10px 0 6px; }
+.deg { display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; color: #fff; font-weight: 800; }
+.deg-1 { background: #b42318; } .deg-2 { background: #d97706; } .deg-3 { background: #2f8f5b; } .deg-4 { background: #1d4ed8; }
+.coop-reach { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; margin: 8px 0 12px; }
+.coop-reach div { padding: 10px; border-radius: 12px; background: #f4f6f8; }
+.coop-reach small { display: block; color: var(--muted); }
+.coop-reach span { display: flex; height: 8px; margin-top: 6px; border-radius: 99px; background: #e5e7eb; overflow: hidden; }
+.coop-reach i { display: block; height: 100%; background: var(--lv); }
+.coop-cycle td .up { color: #1e7a46; font-weight: 800; }
