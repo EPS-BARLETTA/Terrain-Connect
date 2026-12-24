@@ -98,7 +98,9 @@
     clearTimeout(saveTimer); saveTimer = 0;
     if (!classe) return;
     // Le carnet garde 500 ko par appli : si c'est trop lourd, la photo « Annuler » reste seulement en mémoire.
-    const data = JSON.stringify(state).length > 400000 ? {...state, undo: undefined} : state;
+    let data = JSON.stringify(state).length > 400000 ? {...state, undo: undefined} : state;
+    // Encore trop lourd : les phrases des fiches anciennes partent (les niveaux restent).
+    if (JSON.stringify(data).length > 450000) data = {...data, history: data.history.map((h, i, all) => i < all.length - 5 && h.obs ? {...h, obs: h.obs.map(o => ({...o, d: {...o.d, t: ''}}))} : h)};
     Carnet.storage.set({tc: 1, data}).catch(() => toast('Travail non gardé dans le carnet. Réessaie.'));
     sendResults();
   }
@@ -708,9 +710,11 @@
         : `Équipe ${f.t.name} · ${nth(r.rank)} sur ${f.size}${where} · ${vnd}`;
       const diff = (racket() ? r.pf - r.pc : r.pf - r.pc);
       const badges = [vnd, `${racket() ? 'Points' : 'Diff.'} ${diff > 0 ? '+' : ''}${diff}`];
-      if (f.roles.arbitre.length) badges.push(`Arbitre ×${f.roles.arbitre.length}`);
+      // Badge clair par rôle : « Arbitre ×2 · 3/4 😃 » (critères réussis sur la dernière fiche du jour).
+      const lvl = k => { const o = f.obs.filter(x => x.kind === k).at(-1); if (!o) return ''; const n = (obsTpl(k).criteria || []).length, ok = (o.d.r || []).filter(x => x === 2).length; return n ? ` · ${ok}/${n} 😃` : ''; };
+      if (f.roles.arbitre.length) badges.push(`Arbitre ×${f.roles.arbitre.length}${lvl('arbitre')}`);
       if (f.roles.marqueur.length) badges.push(`Marqueur ×${f.roles.marqueur.length}`);
-      if (f.roles.coach.length) badges.push(`Coach ×${f.roles.coach.length}`);
+      if (f.roles.coach.length) badges.push(`Coach ×${f.roles.coach.length}${lvl('coach')}`);
       if (f.scored) badges.push(`${f.scored} pt${f.scored > 1 ? 's' : ''} marqué${f.scored > 1 ? 's' : ''}`);
       const details = f.games.map(g => ({group: `Rotation ${g.m.slot} · Terrain ${g.m.court}`, label: 'contre ' + g.other.name, value: `${g.score} · ${{V: 'Gagné', N: 'Nul', D: 'Perdu'}[g.o.res]}${g.relay?.length ? ' · ' + g.relay.map(x => `${x.label} ${x.pf}–${x.pc}`).join(', ') : ''}${g.mine ? ' · ' + g.mine + ' pt' + (g.mine > 1 ? 's' : '') + ' perso' : ''}`.slice(0, 120)}));
       for (const [k, label] of [['arbitre', 'Arbitre'], ['marqueur', 'Marqueur'], ['coach', 'Coach']]) if (f.roles[k].length) details.push({group: 'Rôles', label, value: 'Rotation ' + f.roles[k].join(', ')});
@@ -718,7 +722,7 @@
       f.phases.forEach(ph => details.push({group: plan === 'poules' ? 'Tours' : 'Phase de poules', label: plan === 'poules' ? 'Tour ' + ph.n : ph.pool, value: `${plan === 'poules' ? ph.pool + ' · ' : ''}${nth(ph.rank)} sur ${ph.size}${ph.move === 'up' ? ' · monte' : ph.move === 'down' ? ' · descend' : ''}`}));
       if (f.phases.length && plan === 'poules') badges.splice(1, 0, `Tour ${state.tournament.phase} · ${f.pool.id}`);
       f.obs.forEach(o => details.push({group: 'Fiches d’observation', label: `${obsTpl(o.kind).title} · rot. ${o.m?.slot || '?'}${rushed(o) ? ' · ⚡ très vite' : ''}`, value: ObsForm.summary(obsTpl(o.kind), o.d).slice(0, 120)}));
-      if (f.obs.some(o => o.kind === 'auto')) badges.push('Auto-analyse ✓');
+      if (f.obs.some(o => o.kind === 'auto')) badges.push(`Auto-analyse${lvl('auto') || ' ✓'}`);
       Carnet.result(p.id, summary.slice(0, 300), {badges: badges.slice(0, 6).map(b => b.slice(0, 40)), details: details.slice(0, 40)});
       n++;
     }
@@ -731,7 +735,7 @@
     if (!tour) return;
     const done = tour.matches.filter(played);
     const others = state.history.filter(h => h.id !== tour.id);
-    if (!done.length) { state.history = others; return; }
+    if (!done.length && !(tour.obs || []).length) { state.history = others; return; }
     const ranks = {}, roles = {};
     const all = overall();
     all.forEach(r => team(r.id)?.ids.forEach(id => { ranks[id] = `${r.rank}/${all.length}`; }));
@@ -739,7 +743,15 @@
     const entry = {id: tour.id, date: tour.date, activity: state.activity, sport: state.settings.sport, format: racket() ? state.settings.format : '',
       teams: state.teams.map(t => ({name: t.name, bg: t.bg, ids: t.ids})),
       matches: done.map(m => ({a: team(m.a)?.ids || [], b: team(m.b)?.ids || [], an: team(m.a)?.name, bn: team(m.b)?.name, ta: m.a, tb: m.b, s: m.sets, p: m.players || {}, ...(m.ff ? {ff: m.ff} : {})})), ranks, roles, ...(tour.champ ? {champ: tour.champ} : {})};
+    // Les fiches d'observation restent dans le suivi du cycle, avec les intitulés du jour (si les fiches sont personnalisées plus tard).
+    if ((tour.obs || []).length) {
+      const kinds = [...new Set(tour.obs.map(o => o.kind))];
+      entry.obs = tour.obs.map(o => ({k: o.kind, ids: o.ids, ...(o.about ? {ab: team(o.about)?.ids || []} : {}), rot: tour.matches.find(x => x.id === o.m)?.slot || 0, d: o.d}));
+      entry.tpl = Object.fromEntries(kinds.map(k => { const x = obsTpl(k); return [k, {cr: x.criteria || [], co: x.counters || [], ch: x.choices || [], chl: x.choiceLabel || '', tx: x.text || ''}]; }));
+    }
     state.history = [...others, entry].sort((a, b) => a.date.localeCompare(b.date)).slice(-80);
+    // Place limitée : au-delà des 20 dernières séances, on garde les niveaux mais plus les phrases.
+    state.history.slice(0, -20).forEach(h => (h.obs || []).forEach(o => { if (o.d?.t) o.d = {...o.d, t: ''}; }));
   }
 
   // ---------- Affichage ----------
@@ -1630,7 +1642,20 @@
       ${Object.values(f.roles).some(x => x.length) ? `<h3>Rôles</h3><p>${[['arbitre', '🟨 Arbitre'], ['marqueur', '📋 Marqueur'], ['coach', '🗣️ Coach']].filter(([k]) => f.roles[k].length).map(([k, l]) => `${l} : rotation ${f.roles[k].join(', ')}`).join('<br>')}</p>` : ''}` : '<p class="hint">Pas dans une équipe aujourd’hui.</p>'}
       ${past.length ? `<h3>Séances précédentes</h3><ul class="games">${past.slice(-8).reverse().map(h => { const t = playerInEntry(h, id); return `<li><span>${dateFr(h.date)}${h.activity ? ' · ' + esc(h.activity) : ''}</span><b>${t.v} V · ${t.n ? t.n + ' N · ' : ''}${t.d} D</b>${h.ranks[id] ? `<small>${nth(+h.ranks[id].split('/')[0])} sur ${h.ranks[id].split('/')[1]}</small>` : ''}</li>`; }).join('')}</ul>
         <p class="hint">Sur ${plural(totals.sessions, 'séance')} : ${totals.v} V · ${totals.n} N · ${totals.d} D${totals.j ? ` · ${Math.round(100 * totals.v / totals.j)} % de victoires` : ''}</p>` : ''}
+      ${roleLines(id)}
       <div class="actions tight"><button type="button" class="primary" data-close>Fermer</button></div>`);
+  }
+  // Fiche de l'élève : ses rôles sur tout le cycle, fiche par fiche.
+  function roleLines(id) {
+    const {per} = roleBilan(), me = per[id];
+    if (!me) return '';
+    const kinds = ['arbitre', 'coach', 'auto'].filter(k => me[k]?.count || me[k]?.held);
+    const ob = me.observed, obs = ob ? [...ratio(ob.labels, ob.sums), ...ob.labels.filter(l => !/tenté|réussi/i.test(l) && ob.sums[l]).map(l => `${l} ${ob.sums[l]}`)] : [];
+    if (!kinds.length && !obs.length) return '';
+    return `<h3>🎯 Rôles sur le cycle</h3>${kinds.map(k => { const x = me[k];
+      return `<details class="obs-entry"><summary><b>${ROLE_NAMES[k]}</b>${x.held ? ` · tenu ×${x.held}` : ''} · ${plural(x.count, 'fiche')}${x.avg !== null ? ` · niveau ${x.avg} %` : ''}${x.progress ? ` · ${x.progress > 0 ? '↗ +' : '↘ '}${x.progress}` : ''}${x.fast ? ` · <span class="rush">⚡${x.fast}</span>` : ''}</summary>
+        <ul class="games">${x.fiches.map(y => `<li><span>${dateFr(y.date)}</span><b>${y.pct === null ? '' : `${y.ok}/${y.n} 😃 · ${y.pct} %`}${y.fast ? ' ⚡' : ''}</b><small>${esc([y.co.map((l, i) => +y.c[i] ? `${l} ${y.c[i]}` : '').filter(Boolean).join(', '), y.ch.join(', '), y.t ? '« ' + y.t + ' »' : ''].filter(Boolean).join(' · '))}</small></li>`).join('')}</ul></details>`; }).join('')}
+      ${obs.length ? `<p class="hint"><b>Observé par ses coachs :</b> ${esc(obs.join(' · '))}</p>` : ''}`;
   }
   function playerInEntry(h, id) {
     const t = {j: 0, v: 0, n: 0, d: 0, pf: 0, pc: 0};
@@ -1641,6 +1666,91 @@
     const t = {sessions: 0, j: 0, v: 0, n: 0, d: 0, pf: 0, pc: 0, roles: 0};
     state.history.forEach(h => { const x = playerInEntry(h, id); if (!x.j && !h.roles[id]) return; t.sessions++; ['j', 'v', 'n', 'd', 'pf', 'pc'].forEach(k => { t[k] += x[k]; }); t.roles += Object.values(h.roles[id] || {}).reduce((a, b) => a + b, 0); });
     return t;
+  }
+
+  // ----- Bilan des rôles (fiches d'observation sur tout le cycle) -----
+  // Niveau d'une fiche = moyenne des critères (😕 0, 🙂 ½, 😃 1). C'est le niveau déclaré par l'élève sur sa fiche.
+  const ROLE_NAMES = {arbitre: 'Arbitre', coach: 'Coach', auto: 'Auto-analyse'};
+  function ratio(labels, sums) {
+    // « Tirs tentés » + « Tirs réussis » → « Tirs 3/8 (38 %) ».
+    return labels.map(l => { const m = l.match(/^(.*?)\s*tenté/i); if (!m) return null; const ok = labels.find(x => x !== l && x.toLowerCase().startsWith(m[1].toLowerCase()) && /réussi/i.test(x)); if (!ok || !sums[l]) return null; return `${m[1]} ${sums[ok] || 0}/${sums[l]} (${Math.round(100 * (sums[ok] || 0) / sums[l])} %)`; }).filter(Boolean);
+  }
+  function roleBilan() {
+    const per = {}, crit = {}, used = {};
+    const slot = (id, k) => ((per[id] = per[id] || {})[k] = per[id][k] || {fiches: [], held: 0});
+    state.history.forEach(h => {
+      (h.obs || []).forEach(o => {
+        const tpl = h.tpl?.[o.k] || {}, r = (o.d?.r || []).map(x => +x), n = (tpl.cr || []).length || r.length, given = r.filter(x => x >= 0);
+        const pct = n ? Math.round(100 * given.reduce((a, b) => a + b, 0) / (2 * n)) : null;
+        const fiche = {date: h.date, pct, ok: given.filter(x => x === 2).length, n, ch: (o.d?.ch || []).map(i => tpl.ch?.[i]).filter(Boolean), t: o.d?.t || '', fast: rushed({kind: o.k, d: o.d || {}}), c: o.d?.c || [], co: tpl.co || []};
+        o.ids.forEach(id => slot(id, o.k).fiches.push(fiche));
+        used[o.k] = true;
+        (tpl.cr || []).forEach((label, i) => { if (r[i] >= 0) { const x = ((crit[o.k] = crit[o.k] || {})[label] = crit[o.k][label] || {sum: 0, n: 0}); x.sum += r[i]; x.n++; } });
+        // Fiche coach : les chiffres comptés vont aux joueurs observés.
+        if (o.k === 'coach' && o.ab) o.ab.forEach(id => { const x = ((per[id] = per[id] || {}).observed = per[id].observed || {labels: [], sums: {}}); (tpl.co || []).forEach((l, i) => { if (!x.labels.includes(l)) x.labels.push(l); x.sums[l] = (x.sums[l] || 0) + (+o.d?.c?.[i] || 0); }); });
+      });
+      // Rôle tenu : compté pour un joueur seul (raquette). En équipe, c'est la fiche qui dit qui l'a vraiment tenu.
+      const solo = id => (h.teams.find(x => x.ids.includes(id))?.ids.length || 1) === 1;
+      Object.entries(h.roles || {}).forEach(([id, rs]) => Object.entries(rs).forEach(([k, nb]) => { if ((k === 'arbitre' || k === 'coach') && solo(id)) { slot(id, k).held += nb; used[k] = used[k] || false; } }));
+    });
+    // Résumé par élève et par rôle.
+    Object.values(per).forEach(kinds => Object.entries(kinds).forEach(([k, x]) => {
+      if (k === 'observed') return;
+      const f = x.fiches, scored = f.filter(y => y.pct !== null);
+      x.count = f.length; x.fast = f.filter(y => y.fast).length;
+      x.avg = scored.length ? Math.round(scored.reduce((a, y) => a + y.pct, 0) / scored.length) : null;
+      x.first = scored[0]?.pct ?? null; x.last = scored.at(-1) || null;
+      x.progress = scored.length > 1 ? scored.at(-1).pct - scored[0].pct : null;
+      x.note = [...f].reverse().find(y => y.t)?.t || '';
+      x.work = [...f].reverse().find(y => y.ch.length)?.ch || [];
+      const sums = {}; f.forEach(y => y.co.forEach((l, i) => { sums[l] = (sums[l] || 0) + (+y.c[i] || 0); })); x.sums = sums; x.colabels = f.find(y => y.co.length)?.co || [];
+    }));
+    return {per, crit, used};
+  }
+  let bilanKind = '';
+  function bilanCard() {
+    const {per, crit, used} = roleBilan(), kinds = ['arbitre', 'coach', 'auto'].filter(k => k in used && Object.values(per).some(p => p[k]?.count));
+    if (!kinds.length) return '';
+    if (!kinds.includes(bilanKind)) bilanKind = kinds[0];
+    const k = bilanKind, ids = [...new Set(state.history.flatMap(h => h.teams.flatMap(t => t.ids)))].filter(id => person(id)).sort((a, b) => nameOf(a).localeCompare(nameOf(b), 'fr'));
+    const bar = v => v === null ? '–' : `<span class="lvl"><i style="width:${v}%"></i></span> ${v} %`;
+    const trend = v => v === null ? '' : v > 0 ? `<span class="up">↗ +${v}</span>` : v < 0 ? `<span class="down">↘ ${v}</span>` : '<span>→ 0</span>';
+    const weak = Object.entries(crit[k] || {}).map(([l, x]) => [l, Math.round(100 * x.sum / (2 * x.n)), x.n]).sort((a, b) => a[1] - b[1]);
+    const heldAny = ids.some(id => per[id]?.[k]?.held);
+    const never = k === 'auto' ? [] : ids.filter(id => !per[id]?.[k]?.held && !per[id]?.[k]?.count);
+    const noSheet = k === 'auto' ? ids.filter(id => !per[id]?.auto?.count) : ids.filter(id => per[id]?.[k]?.held && !per[id][k].count);
+    const fast = ids.filter(id => per[id]?.[k]?.fast);
+    return `<section class="card bilan"><div class="row-head"><h2>🎯 Bilan des rôles</h2><button type="button" class="ghost" id="bilanCsv">📊 Exporter (tableur)</button></div>
+      ${seg('bilanKind', k, kinds.map(x => [x, ROLE_NAMES[x]]))}
+      <p class="hint">Niveau = moyenne des critères de la fiche (😕 0, 🙂 ½, 😃 1), <b>déclaré par l’élève</b>. La progression compare sa première et sa dernière fiche du cycle.</p>
+      <div class="bilan-class">
+        ${weak.length ? `<div><h3>Critères les moins réussis</h3><ul class="crit-bars">${weak.slice(0, 4).map(([l, v, n]) => `<li><span>${esc(l)}</span>${bar(v)}<small>${plural(n, 'fiche')}</small></li>`).join('')}</ul></div>` : ''}
+        <div><h3>À surveiller</h3>
+          ${never.length ? `<p><b>${heldAny ? 'Jamais ' + ROLE_NAMES[k].toLowerCase() : 'Aucune fiche ' + ROLE_NAMES[k].toLowerCase()} :</b> ${never.map(id => esc(nameOf(id))).join(', ')}</p>` : ''}
+          ${noSheet.length ? `<p><b>${k === 'auto' ? 'Aucune auto-analyse' : 'Rôle tenu, aucune fiche'} :</b> ${noSheet.map(id => esc(nameOf(id))).join(', ')}</p>` : ''}
+          ${fast.length ? `<p><b>⚡ Fiches bâclées :</b> ${fast.map(id => `${esc(nameOf(id))} (${per[id][k].fast})`).join(', ')}</p>` : ''}
+          ${!never.length && !noSheet.length && !fast.length ? '<p>Rien à signaler.</p>' : ''}</div>
+      </div>
+      <div class="table-wrap"><table class="standings bilan-table"><thead><tr><th>Élève</th>${k === 'auto' || !heldAny ? '' : '<th>Rôle tenu</th>'}<th>Fiches</th><th>Niveau moyen</th><th>Dernière</th><th>Progression</th><th>${k === 'auto' ? 'Dernier objectif · à travailler' : k === 'coach' ? 'Conseil · observation' : 'Compté · situation difficile'}</th></tr></thead>
+      <tbody>${ids.map(id => { const x = per[id]?.[k]; if (!x?.count && !x?.held) return ''; const extra = k === 'arbitre' ? Object.entries(x.sums || {}).filter(([, v]) => v).map(([l, v]) => `${l} ${v}`).join(', ') : x.work.join(', ');
+        return `<tr data-id="${id}" class="clickable"><td><b>${esc(nameOf(id))}</b></td>${k === 'auto' || !heldAny ? '' : `<td>${x.held ? '×' + x.held : '–'}</td>`}<td>${x.count || 0}${x.fast ? ' <span class="rush">⚡' + (x.fast > 1 ? x.fast : '') + '</span>' : ''}</td><td>${bar(x.avg)}</td><td>${x.last ? `${x.last.ok}/${x.last.n} 😃` : '–'}</td><td>${trend(x.progress)}</td><td class="info">${esc([extra, x.note ? '« ' + x.note + ' »' : ''].filter(Boolean).join(' · '))}</td></tr>`; }).join('')}</tbody></table></div>
+      <p class="hint">Touche un élève pour voir toutes ses fiches du cycle.</p></section>`;
+  }
+  // Tableur (CSV) : un élève par ligne, à reporter dans Pronote. Le fichier reste sur l'appareil.
+  function exportBilan() {
+    const {per} = roleBilan(), ids = [...new Set(state.history.flatMap(h => h.teams.flatMap(t => t.ids)))].filter(id => person(id)).sort((a, b) => nameOf(a).localeCompare(nameOf(b), 'fr'));
+    const head = ['Élève', 'Séances', 'Victoires', 'Nuls', 'Défaites'];
+    ['arbitre', 'coach', 'auto'].forEach(k => head.push(...(k === 'auto' ? [] : [`${ROLE_NAMES[k]} : rôle tenu`]), `${ROLE_NAMES[k]} : fiches`, `${ROLE_NAMES[k]} : niveau moyen %`, `${ROLE_NAMES[k]} : progression`, `${ROLE_NAMES[k]} : fiches bâclées`, `${ROLE_NAMES[k]} : remarque`));
+    head.push('Stats observées par le coach');
+    const rows = ids.map(id => { const tt = playerTotals(id), row = [nameOf(id), tt.sessions, tt.v, tt.n, tt.d];
+      ['arbitre', 'coach', 'auto'].forEach(k => { const x = per[id]?.[k] || {}; row.push(...(k === 'auto' ? [] : [x.held || 0]), x.count || 0, x.avg ?? '', x.progress ?? '', x.fast || 0, [x.work?.join(', '), x.note].filter(Boolean).join(' · ')); });
+      const ob = per[id]?.observed; row.push(ob ? [...ratio(ob.labels, ob.sums), ...ob.labels.filter(l => !/tenté|réussi/i.test(l)).map(l => `${l} ${ob.sums[l]}`)].join(' · ') : '');
+      return row; });
+    const cell = v => { const s = String(v ?? ''); return /[;"\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+    const csv = '\ufeff' + [head, ...rows].map(r => r.map(cell).join(';')).join('\r\n');
+    const a = Object.assign(document.createElement('a'), {href: URL.createObjectURL(new Blob([csv], {type: 'text/csv;charset=utf-8'})), download: `TerrainConnect bilan ${(classe?.class?.name || 'classe').replace(/[^\p{L}\p{N} _-]/gu, '')} ${today()}.csv`});
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    toast('Bilan téléchargé (tableur)');
   }
 
   // ----- Suivi sur plusieurs séances -----
@@ -1655,6 +1765,7 @@
     }).sort((a, b) => b.pts - a.pts || b.diff - a.diff) : [];
     main.innerHTML = `
       ${safetyCard()}
+      ${bilanCard()}
       ${teamRows.length ? `<section class="card"><h2>🏆 Classement du cycle</h2><div class="table-wrap"><table class="standings"><thead><tr><th>#</th><th>Équipe</th><th>J</th><th>V</th><th>N</th><th>D</th><th>Diff.</th><th>Pts</th></tr></thead>
         <tbody>${teamRows.map((r, i) => `<tr><td><b>${i + 1}</b></td><td><span class="pill" style="--bg:${r.t.bg};--fg:${r.t.fg}">${esc(r.t.name)}</span></td><td>${r.j}</td><td>${r.v}</td><td>${r.n}</td><td>${r.d}</td><td>${r.diff > 0 ? '+' : ''}${r.diff}</td><td><b>${r.pts}</b></td></tr>`).join('')}</tbody></table></div></section>` : ''}
       <section class="card"><h2>Les séances</h2><ul class="games">${state.history.slice().reverse().map(h => `<li><span>${dateFr(h.date)}${h.activity ? ' · ' + esc(h.activity) : ''}</span><b>${plural(h.matches.length, 'match')}</b><small>${h.sport === 'raquette' ? (h.format === 'double' ? 'Raquette · double' : 'Raquette · simple') : plural(h.teams.length, 'équipe')}</small></li>`).join('')}</ul></section>
@@ -1662,6 +1773,8 @@
         <tbody>${rows.map(r => `<tr data-id="${r.id}" class="clickable"><td><b>${esc(nameOf(r.id))}</b></td><td>${r.sessions}</td><td>${r.j}</td><td>${r.v}</td><td>${r.n}</td><td>${r.d}</td><td>${r.j ? Math.round(100 * r.v / r.j) + ' %' : '–'}</td><td>${r.roles}</td></tr>`).join('')}</tbody></table></div>
         <p class="hint">Touche un élève pour voir sa fiche.</p></section>`;
     main.querySelectorAll('tr[data-id]').forEach(tr => tr.onclick = () => personDialog(tr.dataset.id));
+    $('#bilanCsv')?.addEventListener('click', exportBilan);
+    wire(main, (name, value) => { if (name === 'bilanKind') { bilanKind = value; render(); } });
     wireSafety(main);
   }
 

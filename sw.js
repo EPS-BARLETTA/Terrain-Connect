@@ -1,7 +1,7 @@
 'use strict';
 // Hors ligne : TerrainConnect et les fiches élèves restent disponibles sans internet une fois ouverts.
 // Avec internet, la version la plus récente est toujours prise (et gardée pour la prochaine fois).
-const CACHE = 'terrain-connect-4';
+const CACHE = 'terrain-connect-5';
 const FILES = ['./', 'index.html', 'group.html', 'marque.html', 'observe.html', 'app.js', 'carnet-bridge.js', 'fiche.js', 'carnet-eleve.js', 'group-form.js', 'group.js',
   'obs-form.js', 'observe.js', 'marque.js', 'style.css', 'lib/qrcode.js', 'lib/jsQR.js', 'icon.svg', 'manifest.json'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).catch(() => {})); self.skipWaiting(); });

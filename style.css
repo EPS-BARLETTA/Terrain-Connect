@@ -373,3 +373,16 @@ details.next-card > summary small { color: var(--muted); }
 .gm.is-now { box-shadow: 0 0 0 3px #123a5c; }
 .gm.is-next { box-shadow: 0 0 0 2px #9db4c8; }
 .gm header .gm-ar { color: #8a6d00; font-weight: 700; }
+
+/* Bilan des rôles */
+.bilan .seg { margin: 6px 0 4px; }
+.bilan-class { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px 20px; margin: 8px 0 12px; }
+.bilan-class h3 { margin-top: 4px; }
+.bilan-class p { margin: 4px 0; }
+.crit-bars { list-style: none; margin: 0; padding: 0; }
+.crit-bars li { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.crit-bars li small { grid-column: 1 / -1; color: var(--muted); }
+.lvl { display: inline-block; width: 70px; height: 8px; border-radius: 99px; background: #e7edf2; vertical-align: middle; overflow: hidden; }
+.lvl i { display: block; height: 100%; background: #2f8f5b; border-radius: 99px; }
+.bilan-table td .up { color: #1e7a46; font-weight: 800; }
+.bilan-table td .down { color: #b42318; font-weight: 800; }
