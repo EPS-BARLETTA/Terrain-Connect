@@ -57,9 +57,19 @@
   // Formulaire : p = {kind, ctx, who: [noms], about, tpl}. onDone({e: [{w, c, r, s, ch, t}]}).
   function render(root, p, onDone) {
     const tpl = p.tpl, auto = p.kind === 'auto';
-    const entries = [];
-    let cur = blank();
     function blank() { return {w: [], c: (tpl.counters || []).map(() => 0), r: (tpl.criteria || []).map(() => null), s: 0, ch: [], t: ''}; }
+    // Remet une fiche (reçue, ou d'un brouillon) dans la forme du formulaire, en ignorant ce qui serait abîmé.
+    const fix = e => { const b = blank(); if (!e || typeof e !== 'object') return b;
+      return {w: (Array.isArray(e.w) ? e.w : []).map(Number).filter(i => i >= 0 && i < p.who.length), c: b.c.map((_, i) => Math.max(0, Math.min(99, +(e.c || [])[i] || 0))),
+        r: b.r.map((_, i) => [0, 1, 2].includes(+(e.r || [])[i]) && (e.r || [])[i] !== null ? +(e.r || [])[i] : null), s: Math.max(0, Math.min(5, +e.s || 0)),
+        ch: (Array.isArray(e.ch) ? e.ch : []).map(Number).filter(i => i >= 0 && i < (tpl.choices || []).length).slice(0, 2), t: String(e.t || '').slice(0, 120),
+        ...(+e.t0 > 0 ? {t0: +e.t0} : {}), ...(+e.dt > 0 ? {dt: +e.dt} : {})}; };
+    const start = p.draft && typeof p.draft === 'object' ? p.draft : p.done0 ? {entries: auto ? p.done0 : p.done0.slice(1), cur: auto ? null : p.done0[0]} : null;
+    const entries = (Array.isArray(start?.entries) ? start.entries : []).map(fix).filter(e => e.w.length);
+    let cur = start?.cur ? fix(start.cur) : blank();
+    const keepDraft = () => { if (!cur.t0 && (cur.w.length || cur.c.some(Boolean) || cur.r.some(x => x !== null) || cur.s || cur.ch.length || cur.t)) cur.t0 = Date.now(); p.onDraft?.({entries, cur}); };
+    // Temps passé sur la fiche (en secondes) : le prof voit une fiche remplie en quelques secondes.
+    const seal = e => { const dt = e.t0 ? Math.round((Date.now() - e.t0) / 1000) : 0; const {t0, ...rest} = e; return {...rest, dt: Math.max(1, Math.min(3600, (e.dt || 0) + dt))}; };
     const doneNames = () => new Set(entries.flatMap(e => e.w));
     function draw() {
       const ctx = p.ctx || {}, pill = t => t ? `<span class="pill" style="--bg:${esc(t.c)};--fg:${esc(t.f)}">${esc(t.n)}</span>` : '';
@@ -67,9 +77,10 @@
         <header class="obs-head"><h2>${esc(tpl.title)}</h2>
           <p>${ctx.tr ? 'Terrain ' + esc(ctx.tr) + ' · ' : ''}${ctx.ro ? 'Rotation ' + esc(ctx.ro) : ''}</p>
           ${ctx.a ? `<p class="versus">${pill(ctx.a)} <b>contre</b> ${pill(ctx.b)}</p>` : ''}
-          ${p.about ? `<p class="obs-about">Tu observes : ${pill(p.about)}</p>` : ''}</header>
+          ${p.about ? `<p class="obs-about">Tu observes : ${pill(p.about)}</p>` : ''}
+          <p class="obs-care">Prends le temps : ton prof voit si une fiche est remplie trop vite.</p></header>
         <section class="obs-block"><h3>${auto ? 'Qui remplit ?' : 'Qui a tenu ce rôle ?'}</h3>
-          <div class="chips">${p.who.map((name, i) => `<button type="button" data-who="${i}" aria-pressed="${cur.w.includes(i)}" ${auto && doneNames().has(i) ? 'disabled' : ''}>${esc(name)}${auto && doneNames().has(i) ? ' ✓' : ''}</button>`).join('')}</div></section>
+          <div class="chips">${p.who.map((name, i) => `<button type="button" data-who="${i}" aria-pressed="${cur.w.includes(i)}" class="${auto && doneNames().has(i) ? 'is-done' : ''}">${esc(name)}${auto && doneNames().has(i) ? ' ✓' : ''}</button>`).join('')}</div></section>
         ${(tpl.counters || []).length ? `<section class="obs-block"><h3>Je compte</h3>${tpl.counters.map((l, i) => `
           <div class="counter"><span>${esc(l)}</span><button type="button" data-cnt="${i}" data-d="-1" aria-label="Moins">−</button><output>${cur.c[i]}</output><button type="button" data-cnt="${i}" data-d="1" aria-label="Plus">+</button></div>`).join('')}</section>` : ''}
         ${tpl.rating ? `<section class="obs-block"><h3>${esc(tpl.rating)}</h3><div class="stars">${[1, 2, 3, 4, 5].map(n => `<button type="button" data-star="${n}" aria-pressed="${cur.s >= n}" aria-label="${n} sur 5">★</button>`).join('')}</div></section>` : ''}
@@ -84,18 +95,36 @@
           <button type="button" class="primary" id="obsDone">${auto ? 'Terminer' : 'Valider la fiche'}</button>
         </div>`;
       const msg = root.querySelector('.obs-msg');
-      root.querySelectorAll('[data-who]').forEach(b => b.onclick = () => { keepText(); const i = +b.dataset.who; if (auto) cur.w = [i]; else cur.w = cur.w.includes(i) ? cur.w.filter(x => x !== i) : [...cur.w, i]; draw(); });
+      keepDraft();
+      root.querySelectorAll('[data-who]').forEach(b => b.onclick = () => {
+        keepText(); const i = +b.dataset.who;
+        // Auto-analyse : toucher un prénom déjà ✓ rouvre sa fiche pour la corriger (rien n'est perdu).
+        if (auto && doneNames().has(i)) { const k = entries.findIndex(e => e.w.includes(i)); if (cur.w.length) entries.push(seal(cur)); cur = entries.splice(entries.findIndex(e => e.w.includes(i)), 1)[0] || blank(); cur.t0 = Date.now(); return draw(); }
+        if (auto) cur.w = [i]; else cur.w = cur.w.includes(i) ? cur.w.filter(x => x !== i) : [...cur.w, i]; draw(); });
+      root.querySelector('#obsText')?.addEventListener('input', () => { keepText(); keepDraft(); });
       root.querySelectorAll('[data-cnt]').forEach(b => b.onclick = () => { keepText(); const i = +b.dataset.cnt; cur.c[i] = Math.max(0, Math.min(99, cur.c[i] + +b.dataset.d)); draw(); });
       root.querySelectorAll('[data-star]').forEach(b => b.onclick = () => { keepText(); cur.s = +b.dataset.star; draw(); });
       root.querySelectorAll('[data-crit]').forEach(b => b.onclick = () => { keepText(); cur.r[+b.dataset.crit] = +b.dataset.lv; draw(); });
       root.querySelectorAll('[data-ch]').forEach(b => b.onclick = () => { keepText(); const i = +b.dataset.ch; cur.ch = cur.ch.includes(i) ? cur.ch.filter(x => x !== i) : [...cur.ch, i].slice(-2); draw(); });
-      const valid = () => { keepText(); if (!cur.w.length) { msg.textContent = auto ? 'Choisis ton prénom en haut.' : 'Touche le ou les prénoms de ceux qui ont tenu le rôle.'; return false; } return true; };
-      root.querySelector('#obsNext')?.addEventListener('click', () => { if (!valid()) return; entries.push(cur); cur = blank(); draw(); root.scrollIntoView?.({block: 'start'}); });
+      const valid = () => {
+        keepText();
+        if (!cur.w.length) { msg.textContent = auto ? 'Choisis ton prénom en haut.' : 'Touche le ou les prénoms de ceux qui ont tenu le rôle.'; return false; }
+        const crit = tpl.criteria || [];
+        if (crit.length && cur.r.some(x => x === null)) { msg.textContent = `Réponds à chaque ligne de « ${auto ? 'Je me juge' : 'Mon rôle'} ».`; return false; }
+        // Toujours la même réponse : on demande une preuve, pour éviter de cliquer vite sans réfléchir.
+        if (crit.length >= 3 && cur.r.every(x => x === cur.r[0])) {
+          if (tpl.text && cur.t.length < 10) { msg.textContent = `Tu as mis la même réponse partout. Explique avec un exemple précis dans « ${tpl.text} ».`; root.querySelector('#obsText')?.focus(); return false; }
+          if (!tpl.text && (tpl.choices || []).length && !cur.ch.length) { msg.textContent = `Tu as mis la même réponse partout. Choisis « ${tpl.choiceLabel} ».`; return false; }
+        }
+        if ((auto || p.kind === 'coach') && (tpl.choices || []).length && !cur.ch.length) { msg.textContent = `Choisis « ${tpl.choiceLabel} ».`; return false; }
+        return true;
+      };
+      root.querySelector('#obsNext')?.addEventListener('click', () => { if (!valid()) return; entries.push(seal(cur)); cur = blank(); draw(); root.scrollIntoView?.({block: 'start'}); });
       root.querySelector('#obsDone').onclick = () => {
         const touched = cur.w.length || cur.c.some(Boolean) || cur.r.some(x => x !== null) || cur.s || cur.ch.length || cur.t;
-        if (touched) { if (!valid()) return; entries.push(cur); }
+        if (touched) { if (!valid()) return; entries.push(seal(cur)); }
         if (!entries.length) { msg.textContent = 'Remplis la fiche avant de terminer.'; return; }
-        onDone({e: entries.map(e => ({...e, r: e.r.map(x => x === null ? -1 : x)}))});
+        onDone({e: entries.map(e => { const {t0, ...x} = e; return {...x, r: x.r.map(v => v === null ? -1 : v)}; })});
       };
     }
     function keepText() { const t = root.querySelector('#obsText'); if (t) cur.t = t.value.trim().slice(0, 120); }

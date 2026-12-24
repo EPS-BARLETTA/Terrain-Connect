@@ -24,6 +24,7 @@ try:
    with c.expect_page() as np: p.locator('#dialog #gOpen').click()
    s=np.value; s.on('pageerror',lambda e:errs.append(str(e))); s.wait_for_load_state(); s.on('dialog',lambda x:x.accept())
    assert s.locator('.gm').count()==3
+   assert 'Maintenant' in s.inner_text('#gmNow') and 'Ensuite' in s.inner_text('#gmNow') and s.locator('.gm.is-now').count()==1 and 'Arbitre' in s.inner_text('.gm.is-now')
    for k,(x,y) in enumerate([(11,4),(6,11),(11,9)]):
      s.locator(f'.gm[data-k="{k}"] input[data-row="0"][data-x="0"]').fill(str(x)); s.locator(f'.gm[data-k="{k}"] input[data-row="0"][data-x="1"]').fill(str(y))
    s.click('#gmAdd'); new=s.locator('.gm[data-new="1"]')

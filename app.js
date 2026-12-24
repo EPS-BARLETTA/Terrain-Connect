@@ -717,7 +717,7 @@
       const plan = state.tournament.plan || 'poules';
       f.phases.forEach(ph => details.push({group: plan === 'poules' ? 'Tours' : 'Phase de poules', label: plan === 'poules' ? 'Tour ' + ph.n : ph.pool, value: `${plan === 'poules' ? ph.pool + ' · ' : ''}${nth(ph.rank)} sur ${ph.size}${ph.move === 'up' ? ' · monte' : ph.move === 'down' ? ' · descend' : ''}`}));
       if (f.phases.length && plan === 'poules') badges.splice(1, 0, `Tour ${state.tournament.phase} · ${f.pool.id}`);
-      f.obs.forEach(o => details.push({group: 'Fiches d’observation', label: `${obsTpl(o.kind).title} · rot. ${o.m?.slot || '?'}`, value: ObsForm.summary(obsTpl(o.kind), o.d).slice(0, 120)}));
+      f.obs.forEach(o => details.push({group: 'Fiches d’observation', label: `${obsTpl(o.kind).title} · rot. ${o.m?.slot || '?'}${rushed(o) ? ' · ⚡ très vite' : ''}`, value: ObsForm.summary(obsTpl(o.kind), o.d).slice(0, 120)}));
       if (f.obs.some(o => o.kind === 'auto')) badges.push('Auto-analyse ✓');
       Carnet.result(p.id, summary.slice(0, 300), {badges: badges.slice(0, 6).map(b => b.slice(0, 40)), details: details.slice(0, 40)});
       n++;
@@ -1155,11 +1155,12 @@
     // Noms courts dans le QR (« Léa M. ») : plus léger à scanner. Nom complet si deux élèves du groupe se confondraient.
     const all = ids.flatMap(id => team(id).ids.map(nameOf)), shortOf = full => { const w = String(full).trim().split(/\s+/); return w.length > 1 ? w[0] + ' ' + w[w.length - 1][0] + '.' : full; };
     const nick = full => { const sh = shortOf(full); return all.filter(x => shortOf(x) === sh).length > 1 ? full : sh; };
+    const refName = id => { const x = team(id); return x.ids.length === 1 && x.name === nameOf(x.ids[0]) ? shortOf(x.name) : x.name; };
     const side = id => { const x = team(id), solo = x.ids.length === 1 && x.name === nameOf(x.ids[0]); return {n: solo ? nick(x.name) : x.name, c: x.bg, f: x.fg, j: x.ids.map(id => nick(nameOf(id)))}; };
     return {gf: 1, k: t.id, g: g.gid, title: g.title, sp: racket() ? 'r' : 'c', w: racket() ? s.setsToWin : 1, pt: s.points,
       ...(ronde() ? {rl: relay().map(seg => ({to: seg[2], l: seg[0] === 'd' ? 'Double' : 'Simple J' + seg[1]}))} : {}),
       teams: ids.map(side), add: g.add,
-      matches: g.matches.map(m => ({id: m.id, a: ids.indexOf(m.a), b: ids.indexOf(m.b), tr: m.court, ro: m.slot, ...(ronde() ? {rlx: relay().map(seg => relayLabel(seg, m).replace(/&#39;/g, '’') + ' · jusqu’à ' + seg[2])} : {})}))};
+      matches: g.matches.map(m => ({id: m.id, a: ids.indexOf(m.a), b: ids.indexOf(m.b), tr: m.court, ro: m.slot, ...(m.roles?.arbitre && team(m.roles.arbitre) ? {ar: refName(m.roles.arbitre)} : {}), ...(ronde() ? {rlx: relay().map(seg => relayLabel(seg, m).replace(/&#39;/g, '’') + ' · jusqu’à ' + seg[2])} : {})}))};
   }
   const groupUrl = p => new URL('group.html', location.href).href.split('#')[0] + '#' + b64(JSON.stringify(GroupForm.compact(p)));
   const groupDone = g => g.matches.filter(played).length;
@@ -1200,7 +1201,7 @@
     }
     if (!n) return 'Aucun score lisible sur cette fiche.';
     advance(); save();
-    return {group: true, msg: `${r.g.split('@')[0].replace(/^R\d+-T/, 'Terrain ').replace(/^[TC](\d+)$/, 'Terrain $1')} · ${n} score${n > 1 ? 's' : ''} reçu${n > 1 ? 's' : ''}${extra ? ` dont ${extra} match${extra > 1 ? 's' : ''} ajouté${extra > 1 ? 's' : ''}` : ''}`};
+    return {group: true, msg: `${r.g.split('@')[0].replace(/^R\d+-T/, 'Terrain ').replace(/^[TC](\d+)$/, 'Terrain $1')} · ${n} score${n > 1 ? 's' : ''} reçu${n > 1 ? 's' : ''}${extra ? ` dont ${extra} match${extra > 1 ? 's' : ''} ajouté${extra > 1 ? 's' : ''}` : ''}${Array.isArray(r.pt) ? ` · code ${+r.pt[0]}/${+r.pt[1]}` : ''}`};
   }
   function groupQrDialog(g) {
     const url = groupUrl(groupPayload(g));
@@ -1307,12 +1308,25 @@
       $('#openHere', d).onclick = () => window.open(url, '_blank', 'noopener');
     });
   }
+  // Aucun code, même abîmé ou fabriqué, ne doit planter l'appli ni arrêter la caméra.
   function importSheet(text) {
-    if (/^TC1G\./.test(text)) { let r; try { r = JSON.parse(unb64(text.slice(5))); } catch { return 'Code illisible. Recommence le scan.'; } return importGroup(r); }
-    if (/^TC1O\./.test(text)) { let r; try { r = JSON.parse(unb64(text.slice(5))); } catch { return 'Code illisible. Recommence le scan.'; } return importObs(r); }
+    try {
+      const r = importSheetRaw(String(text || ''));
+      if (r && typeof r === 'object' && !r.group && !r.obs && !r.m) return 'Code illisible. Recommence le scan.';
+      return r;
+    } catch { return 'Code illisible. Recommence le scan.'; }
+  }
+  function importSheetRaw(text) {
+    const obj = x => x && typeof x === 'object' && !Array.isArray(x);
+    if (/^TC1G\./.test(text)) { let r; try { r = JSON.parse(unb64(text.slice(5))); } catch { return 'Code illisible. Recommence le scan.'; } if (!obj(r)) return 'Code illisible. Recommence le scan.'; r.g = String(r.g ?? ''); if (!Array.isArray(r.r)) r.r = []; r.r = r.r.filter(obj).map(e => ({...e, s: Array.isArray(e.s) ? e.s.filter(Array.isArray) : []})); return importGroup(r); }
+    if (/^TC1O\./.test(text)) { let r; try { r = JSON.parse(unb64(text.slice(5))); } catch { return 'Code illisible. Recommence le scan.'; } if (!obj(r)) return 'Code illisible. Recommence le scan.'; if (!Array.isArray(r.e)) r.e = []; r.e = r.e.filter(obj).map(e => ({...e, w: Array.isArray(e.w) ? e.w : [], c: Array.isArray(e.c) ? e.c : [], r: Array.isArray(e.r) ? e.r : [], ch: Array.isArray(e.ch) ? e.ch : [], t: typeof e.t === 'string' ? e.t : ''})); return importObs(r); }
     if (!/^TC1\./.test(text)) return 'Ce code n’est pas une fiche TerrainConnect.';
     let r;
     try { r = JSON.parse(unb64(text.slice(4))); } catch { return 'Code illisible. Recommence le scan.'; }
+    if (!r || typeof r !== 'object') return 'Code illisible. Recommence le scan.';
+    if (!Array.isArray(r.s)) r.s = []; r.s = r.s.filter(Array.isArray);
+    if (r.rl != null && !Array.isArray(r.rl)) delete r.rl;
+    ['pa', 'pb'].forEach(k => { if (!r[k] || typeof r[k] !== 'object' || Array.isArray(r[k])) r[k] = {}; });
     if (r.k !== state.tournament?.id) return 'Cette fiche vient d’un autre tournoi.';
     const m = state.tournament.matches.find(x => x.id === r.m);
     if (!m) return 'Match introuvable.';
@@ -1356,13 +1370,14 @@
         if (video.readyState >= 2 && video.videoWidth) {
           const w = Math.min(720, video.videoWidth), h = Math.round(video.videoHeight * w / video.videoWidth);
           canvas.width = w; canvas.height = h; ctx.drawImage(video, 0, 0, w, h);
-          const code = window.jsQR?.(ctx.getImageData(0, 0, w, h).data, w, h, {inversionAttempts: 'dontInvert'});
-          if (code?.data && code.data !== last) {
+          let code = null;
+          try { code = window.jsQR?.(ctx.getImageData(0, 0, w, h).data, w, h, {inversionAttempts: 'dontInvert'}); } catch {}
+          if (code?.data && code.data !== last) try {
             last = code.data;
             const res = importSheet(code.data);
             if (typeof res === 'string') msg.textContent = '⚠️ ' + res;
             else { msg.textContent = res.group ? `✓ ${res.msg}` : res.obs ? `✓ ${res.obs}` : `✓ Terrain ${res.m.court} : ${team(res.m.a).name} ${scoreText(res.m.sets)} ${team(res.m.b).name}`; beep(); render(); const box = $('#scanList', d); if (box) box.innerHTML = scanList(); }
-          }
+          } catch { msg.textContent = '⚠️ Code illisible. Recommence le scan.'; }
         }
         setTimeout(() => requestAnimationFrame(tick), 180);
       };
@@ -1553,21 +1568,31 @@
       const ids = [...new Set((e.w || []).map(i => who[+i]).filter(Boolean))];
       if (!ids.length) continue;
       const clean = {c: (e.c || []).slice(0, 12).map(x => Math.max(0, Math.min(99, +x || 0))), r: (e.r || []).slice(0, 12).map(x => [-1, 0, 1, 2].includes(+x) ? +x : -1),
-        s: Math.max(0, Math.min(5, +e.s || 0)), ch: (e.ch || []).slice(0, 2).map(x => +x).filter(x => x >= 0), t: String(e.t || '').slice(0, 120)};
+        s: Math.max(0, Math.min(5, +e.s || 0)), ch: (e.ch || []).slice(0, 2).map(x => +x).filter(x => x >= 0), t: String(e.t || '').slice(0, 120), dt: Math.max(0, Math.min(3600, Math.round(+e.dt || 0)))};
       t.obs = t.obs.filter(o => !(o.m === m.id && o.kind === r.kind && o.side === (r.side || '') && (r.kind !== 'auto' || o.ids.some(id => ids.includes(id)))));
       t.obs.push({m: m.id, kind: r.kind, side: r.side || '', ids, team: f.who, about: f.about || null, d: clean, at: new Date().toISOString().slice(0, 16)});
       n++;
     }
     if (!n) return 'Aucun élève choisi sur la fiche.';
     save();
-    return {m, obs: `${obsTpl(r.kind).title} · ${n} fiche${n > 1 ? 's' : ''} reçue${n > 1 ? 's' : ''}`};
+    const fast = t.obs.filter(o => o.m === m.id && o.kind === r.kind && o.side === (r.side || '') && rushed(o)).length;
+    const part = Array.isArray(r.pt) ? ` · code ${+r.pt[0]}/${+r.pt[1]}` : '';
+    return {m, obs: `${obsTpl(r.kind).title} · ${n} fiche${n > 1 ? 's' : ''} reçue${n > 1 ? 's' : ''}${part}${fast ? ` · ⚡ ${fast > 1 ? fast + ' remplies' : 'remplie'} très vite, à revoir avec l’élève` : ''}`};
+  }
+  // Fiche bâclée ? Remplie en quelques secondes, ou tout à la même réponse sans rien compter.
+  function rushed(o) {
+    const d = o.d || {}, r = (d.r || []).filter(x => x >= 0), same = r.length >= 3 && r.every(x => x === r[0]);
+    if (d.dt && d.dt < (o.kind === 'auto' ? 20 : 12)) return true;
+    return o.kind !== 'auto' && same && !(d.c || []).some(Boolean) && !d.t;
   }
   function obsRecap(list) {
     const kinds = obsKinds(), got = (id, k) => (state.tournament.obs || []).filter(o => o.kind === k && o.ids.includes(id)).length;
+    const fastOf = (id, k) => (state.tournament.obs || []).some(o => o.kind === k && o.ids.includes(id) && rushed(o));
     const total = (state.tournament.obs || []).length;
     return `<section class="obs-recap"><div class="row-head"><h3>Fiches d’observation reçues · ${total}</h3><button type="button" class="ghost" id="scanObs">📷 Scanner une fiche</button></div>
       <div class="table-wrap"><table class="standings compact"><thead><tr><th>Élève</th>${kinds.map(k => `<th>${obsTpl(k).title.replace('Fiche ', '')}</th>`).join('')}</tr></thead>
-      <tbody>${list.map(p => `<tr data-id="${p.id}" class="clickable"><td>${esc(p.name)}</td>${kinds.map(k => `<td>${got(p.id, k) ? '✓' + (got(p.id, k) > 1 ? ' ×' + got(p.id, k) : '') : '–'}</td>`).join('')}</tr>`).join('')}</tbody></table></div></section>`;
+      <tbody>${list.map(p => `<tr data-id="${p.id}" class="clickable"><td>${esc(p.name)}</td>${kinds.map(k => `<td>${got(p.id, k) ? '✓' + (got(p.id, k) > 1 ? ' ×' + got(p.id, k) : '') + (fastOf(p.id, k) ? ' <span class="rush" title="Remplie très vite">⚡</span>' : '') : '–'}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
+      ${(state.tournament.obs || []).some(rushed) ? '<p class="hint">⚡ fiche remplie en quelques secondes ou toujours la même réponse : à revoir avec l’élève.</p>' : ''}</section>`;
   }
   function obsCustomDialog() {
     const s = state.settings, kinds = [['arbitre', 'Fiche arbitre'], ['coach', 'Fiche coach'], ['auto', 'Auto-analyse']];

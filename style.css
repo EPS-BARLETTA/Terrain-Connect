@@ -361,3 +361,15 @@ details.next-card > summary small { color: var(--muted); }
 /* Fiche vidée récupérable 10 minutes */
 .fiche-back { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 12px; padding: 10px 14px; border-radius: 14px; background: #fff3e0; color: #7a3d00; font-weight: 650; }
 .gby { margin: 6px 0 10px; }
+
+/* Fiches d'observation : contre les clics rapides */
+.obs-care { margin: 6px 0 0; color: var(--muted); font-size: .9rem; }
+.rush { color: #b45309; font-weight: 800; }
+.chips button.is-done { opacity: .75; }
+
+/* Fiche de groupe : qui joue maintenant, qui arbitre */
+.gm-now { position: sticky; top: 0; z-index: 2; margin: 0 0 12px; padding: 10px 14px; border-radius: 14px; background: #123a5c; color: #fff; box-shadow: 0 4px 14px rgb(0 0 0 / 15%); }
+.gm-now p { margin: 2px 0; }
+.gm.is-now { box-shadow: 0 0 0 3px #123a5c; }
+.gm.is-next { box-shadow: 0 0 0 2px #9db4c8; }
+.gm header .gm-ar { color: #8a6d00; font-weight: 700; }

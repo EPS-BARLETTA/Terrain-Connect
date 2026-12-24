@@ -64,6 +64,27 @@ window.Fiche = (() => {
   function device() {
     try { let d = localStorage.getItem('terrain-connect-appareil'); if (!d) { d = Math.random().toString(36).slice(2, 8); localStorage.setItem('terrain-connect-appareil', d); } return d; } catch { return ''; }
   }
+  // Code trop chargé (beaucoup de fiches ou de matchs) : on le coupe en plusieurs QR plus faciles à scanner.
+  const b64 = text => { let bin = ''; new TextEncoder().encode(text).forEach(c => { bin += String.fromCharCode(c); }); return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
+  function codes(prefix, base, key, items, max = 1100) {
+    const enc = o => prefix + b64(JSON.stringify(o)), all = enc({...base, [key]: items});
+    if (all.length <= max || items.length < 2) return [all];
+    const parts = []; let chunk = [];
+    for (const it of items) { const next = [...chunk, it]; if (chunk.length && enc({...base, [key]: next, pt: [9, 9]}).length > max) { parts.push(chunk); chunk = [it]; } else chunk = next; }
+    if (chunk.length) parts.push(chunk);
+    return parts.map((c, i) => enc({...base, [key]: c, pt: [i + 1, parts.length]}));
+  }
+  function svg(code) {
+    try { const q = qrcode(0, 'L'); q.addData(code); q.make(); return q.createSvgTag({cellSize: 6, margin: 3, scalable: true}); }
+    catch { return '<p class="warn">Code trop long. Appelle le prof : il peut noter les scores sur son iPad.</p>'; }
+  }
+  // Un ou plusieurs QR, avec « Code suivant » quand il y en a plusieurs.
+  function qr(list) {
+    if (list.length === 1) return `<div class="qr">${svg(list[0])}</div>`;
+    return `<p class="qr-parts">Montre les <b>${list.length} codes</b> au prof, l’un après l’autre.</p>${list.map((c, i) => `<div class="qr-part" data-part="${i}" ${i ? 'hidden' : ''}><p class="center"><b>Code ${i + 1} / ${list.length}</b></p><div class="qr">${svg(c)}</div>
+      <div class="actions tight">${i ? `<button type="button" class="ghost" data-go="${i - 1}">← Code ${i}</button>` : ''}${i < list.length - 1 ? `<button type="button" class="primary" data-go="${i + 1}">Code ${i + 2} →</button>` : ''}</div></div>`).join('')}`;
+  }
+  function wireQr(root) { root.querySelectorAll('[data-go]').forEach(b => b.onclick = () => root.querySelectorAll('.qr-part').forEach(x => { x.hidden = x.dataset.part !== b.dataset.go; })); }
   clean();
-  return {clean, save, button, wire, offer, recover, device};
+  return {clean, save, button, wire, offer, recover, device, codes, qr, wireQr};
 })();

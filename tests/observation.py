@@ -22,7 +22,7 @@ try:
    # Fiche arbitre remplie ici
    d.locator('[data-fill="0"]').click(); d.locator('[data-who="0"]').click(); d.locator('[data-who="1"]').click()
    for _ in range(3): d.locator('[data-cnt="0"][data-d="1"]').click()
-   d.locator('[data-crit="0"][data-lv="2"]').click(); d.locator('[data-crit="1"][data-lv="1"]').click(); d.locator('#obsText').fill('Un contact pas vu')
+   d.locator('[data-crit="0"][data-lv="2"]').click(); d.locator('[data-crit="1"][data-lv="1"]').click(); d.locator('[data-crit="2"][data-lv="1"]').click(); d.locator('[data-crit="3"][data-lv="2"]').click(); d.locator('#obsText').fill('Un contact pas vu')
    p.screenshot(path=f'{SH}/{vn}-obs-arbitre.png',full_page=True)
    d.locator('#obsDone').click(); p.wait_for_timeout(200)
    T=p.evaluate('TerrainConnect.state.tournament'); o=T['obs'][0]; assert o['kind']=='arbitre' and len(o['ids'])==2 and o['d']['c'][0]==3 and o['d']['r'][:2]==[2,1] and o['d']['t']=='Un contact pas vu', o
@@ -32,7 +32,11 @@ try:
    with c.expect_page() as np: d.locator('#obsOpen').click()
    s=np.value; s.wait_for_load_state(); s.on('dialog',lambda x:x.accept()); s.wait_for_timeout(200)
    s.locator('[data-who="0"]').click(); s.locator('[data-star="4"]').click(); s.locator('[data-crit="0"][data-lv="2"]').click(); s.locator('[data-ch="1"]').click()
-   s.locator('#obsNext').click(); s.locator('[data-who="1"]').click(); s.locator('[data-star="2"]').click(); s.fill('#obsText','Mieux défendre')
+   for i,l in [(1,1),(2,2),(3,0)]: s.locator(f'[data-crit="{i}"][data-lv="{l}"]').click()
+   s.locator('#obsNext').click(); s.locator('[data-who="1"]').click(); s.locator('[data-star="2"]').click()
+   for i in range(4): s.locator(f'[data-crit="{i}"][data-lv="2"]').click()
+   s.locator('[data-ch="0"]').click(); s.locator('#obsDone').click(); assert 'même réponse partout' in s.inner_text('.obs-msg')   # tout pareil : il faut un exemple
+   s.fill('#obsText','Mieux défendre')
    s.screenshot(path=f'{SH}/{vn}-obs-auto-eleve.png',full_page=True)
    s.locator('#obsDone').click(); s.wait_for_timeout(200); s.locator('#result .qr').screenshot(path=f'{SH}/obsqr.png'); s.screenshot(path=f'{SH}/{vn}-obs-auto-qr.png',full_page=True)
    # carnet personnel de l'élève : copie + ouverture du carnet, ou fichier à importer

@@ -30,7 +30,7 @@ try:
     ipad = c.new_page(); ipad.on('pageerror', lambda e: errs.append(str(e))); ipad.on('dialog', lambda d: d.accept())
     ipad.goto(url); ipad.wait_for_timeout(200); n0 = G[0][1]
     assert ipad.locator('.gm').count() == n0 and ipad.locator('#gmAdd').count() == 0
-    rots = ipad.locator('.gm header span').all_inner_texts(); assert all(r.startswith(f'Terrain {courts[0]}') for r in rots), rots
+    rots = ipad.locator('.gm header span:first-child').all_inner_texts(); assert all(r.startswith(f'Terrain {courts[0]}') for r in rots), rots
     for k in range(n0): fill(ipad, k, 11, k + 2)
     ipad.click('#gmDone'); ipad.wait_for_timeout(200)
     code1 = ipad.evaluate("()=>{const k=Object.keys(localStorage).find(k=>k.startsWith('terrain-connect-groupe-'));return k}")

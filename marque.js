@@ -10,8 +10,11 @@
 
   let match = null;
   try { match = JSON.parse(unb64(location.hash.slice(1))); } catch {}
-  if (!match || match.v !== 1) {
-    root.innerHTML = '<section class="card center"><h1>Fiche de marque</h1><p>Scanne le QR code que te montre ton professeur pour ouvrir le match.</p></section>';
+  // Lien abîmé ou incomplet : un message clair plutôt qu'une page blanche.
+  const side = t => t && typeof t === 'object' ? {n: String(t.n || 'Équipe'), c: String(t.c || '#5b6b7a'), f: String(t.f || '#ffffff'), j: Array.isArray(t.j) ? t.j.map(x => String(x ?? '')) : []} : null;
+  if (match && match.v === 1) { match.a = side(match.a); match.b = side(match.b); match.p = +match.p > 0 ? +match.p : 11; if (![0, 1, 2, 3, -2].includes(match.w)) match.w = 1; }
+  if (!match || match.v !== 1 || !match.k || match.m == null || !match.a || !match.b) {
+    root.innerHTML = `<section class="card center"><h1>Fiche de marque</h1><p>${location.hash.length > 1 ? 'Ce lien est incomplet. Rescanne le QR code que te montre ton professeur.' : 'Scanne le QR code que te montre ton professeur pour ouvrir le match.'}</p></section>`;
     return;
   }
   const racket = match.t === 'r', KEY = 'terrain-connect-marque-' + match.k + '-' + match.m;
@@ -20,6 +23,7 @@
   const relay = Array.isArray(match.rl) && match.rl.length ? match.rl : null;
   let s;
   try { s = JSON.parse(localStorage.getItem(KEY)) || blank(); } catch { s = blank(); }
+  if (!s || !Array.isArray(s.sets) || !s.sets.length || !Array.isArray(s.undo)) s = {...blank(), ...(s && typeof s === 'object' ? s : {}), sets: Array.isArray(s?.sets) && s.sets.length ? s.sets : [[0, 0]], undo: Array.isArray(s?.undo) ? s.undo : []};
   const keep = () => Fiche.save(KEY, s);
   const cur = () => s.sets[s.sets.length - 1];
   const won = side => s.sets.filter((x, i) => (i < s.sets.length - 1 || setOver(x)) && x[side] > x[1 - side]).length;

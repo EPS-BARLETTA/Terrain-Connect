@@ -29,12 +29,18 @@
   function render(root, p, onDone) {
     const list = p.matches.map(m => ({...m, s: (p.done?.[m.id]?.s || []).map(x => [...x]), rl: p.done?.[m.id]?.rl}));
     list.forEach(m => { while (m.s.length < rows(p)) m.s.push(['', '']); if (m.rl && p.rl) m.s = m.rl.map(x => [x[0] ?? '', x[1] ?? '']); });
-    const added = [];
+    // Matchs ajoutés repris (« Corriger la fiche ») et brouillon gardé si la page se recharge (iPad en veille…).
+    const pad = (s, rl) => { const rowsOut = (p.rl && rl ? rl : s || []).map(x => [x?.[0] ?? '', x?.[1] ?? ''].map(v => v === null ? '' : String(v))); while (rowsOut.length < rows(p)) rowsOut.push(['', '']); return rowsOut.slice(0, Math.max(rows(p), rowsOut.length)); };
+    const added = (p.added0 || []).filter(x => x && x.u).map(x => ({u: String(x.u), a: x.a ?? '', b: x.b ?? '', s: pad(x.s, x.rl)}));
+    if (p.draft && typeof p.draft === 'object') {
+      (Array.isArray(p.draft.s) ? p.draft.s : []).forEach(d => { const m = Array.isArray(d) && list.find(x => x.id === d[0]); if (m && Array.isArray(d[1])) m.s = pad(d[1]); });
+      if (Array.isArray(p.draft.added)) added.splice(0, added.length, ...p.draft.added.filter(x => x && x.u).map(x => ({u: String(x.u), a: x.a ?? '', b: x.b ?? '', s: pad(x.s)})));
+    }
     const pill = i => { const t = p.teams[i]; return t ? `<span class="pill" style="--bg:${esc(t.c)};--fg:${esc(t.f)}">${esc(t.n)}</span>` : ''; };
     const who = i => p.teams[i]?.j.length > 1 ? `<small class="gm-who">${p.teams[i].j.map(esc).join(', ')}</small>` : '';
     function card(m, k, isNew) {
       return `<article class="gm ${check(p, m) === '' ? 'is-ok' : ''}" data-k="${k}" data-new="${isNew ? 1 : 0}">
-        <header>${m.tr ? `<span>Terrain ${esc(m.tr)}${m.ro ? ' · rotation ' + esc(m.ro) : ''}</span>` : '<span>Match ajouté</span>'}${isNew ? '<button type="button" class="ghost mini" data-del>Retirer</button>' : ''}</header>
+        <header>${m.tr ? `<span>Terrain ${esc(m.tr)}${m.ro ? ' · rotation ' + esc(m.ro) : ''}</span>` : '<span>Match ajouté</span>'}${m.ar ? `<span class="gm-ar">🟨 Arbitre : ${esc(m.ar)}</span>` : ''}${isNew ? '<button type="button" class="ghost mini" data-del>Retirer</button>' : ''}</header>
         ${isNew ? `<div class="gm-pick">${['a', 'b'].map(side => `<select data-side="${side}" aria-label="${side === 'a' ? 'Premier' : 'Deuxième'} ${p.sp === 'r' && p.teams.every(t => t.j.length === 1) ? 'joueur' : 'équipe'}"><option value="">Choisir…</option>${p.teams.map((t, i) => `<option value="${i}" ${String(m[side]) === String(i) ? 'selected' : ''}>${esc(t.j.length === 1 ? t.j[0] : t.n + ' · ' + t.j.join(', '))}</option>`).join('')}</select>`).join('<b>contre</b>')}</div>`
           : `<div class="gm-vs"><div>${pill(m.a)}${who(m.a)}</div><b>contre</b><div>${pill(m.b)}${who(m.b)}</div></div>`}
         ${m.s.map((x, i) => `<div class="gm-row"><small>${esc(p.rl && m.rlx ? m.rlx[i] : label(p, i))}</small><input inputmode="numeric" pattern="[0-9]*" data-row="${i}" data-x="0" value="${esc(x[0])}" aria-label="Score"><span>–</span><input inputmode="numeric" pattern="[0-9]*" data-row="${i}" data-x="1" value="${esc(x[1])}" aria-label="Score"></div>`).join('')}
@@ -43,6 +49,7 @@
     }
     function draw() {
       root.innerHTML = `<header class="obs-head"><h2>${esc(p.title)}</h2><p>${p.matches.length} match${p.matches.length > 1 ? 's' : ''} prévu${p.matches.length > 1 ? 's' : ''}. Note chaque score, puis montre le code au prof.</p></header>
+        <div class="gm-now" id="gmNow" role="status" hidden></div>
         <div class="gm-list">${list.map((m, k) => card(m, k, false)).join('')}${added.map((m, k) => card(m, k, true)).join('')}</div>
         ${p.add ? '<button type="button" class="ghost" id="gmAdd">+ Ajouter un match</button>' : ''}
         <p class="obs-msg" id="gmMsg" role="status"></p>
@@ -56,6 +63,19 @@
         });
         const n = list.filter(m => check(p, m) === '').length + added.filter(m => check(p, m) === '').length;
         root.querySelector('#gmCount').textContent = `${n} match${n > 1 ? 's' : ''} noté${n > 1 ? 's' : ''}`;
+        // « Maintenant / Ensuite » : les élèves savent qui joue et qui arbitre sans venir demander au prof.
+        const todo = list.map((m, k) => [m, k]).filter(([m]) => check(p, m) === 'vide'), box = root.querySelector('#gmNow'), nm = i => p.teams[i]?.n || '?';
+        root.querySelectorAll('.gm.is-now, .gm.is-next').forEach(el => el.classList.remove('is-now', 'is-next'));
+        if (box) {
+          box.hidden = list.length < 2 || !todo.length;
+          if (todo.length) {
+            const [now, next] = todo;
+            box.innerHTML = `<p><b>▶ Maintenant :</b> ${esc(nm(now[0].a))} contre ${esc(nm(now[0].b))}${now[0].ar ? ` · arbitre ${esc(now[0].ar)}` : ''}</p>${next ? `<p><b>Ensuite :</b> ${esc(nm(next[0].a))} contre ${esc(nm(next[0].b))}${next[0].ar ? ` · arbitre ${esc(next[0].ar)}` : ''}</p>` : ''}`;
+            root.querySelector(`.gm[data-k="${now[1]}"][data-new="0"]`)?.classList.add('is-now');
+            if (next) root.querySelector(`.gm[data-k="${next[1]}"][data-new="0"]`)?.classList.add('is-next');
+          }
+        }
+        p.onDraft?.({s: list.map(m => [m.id, m.s]), added});
       };
       root.querySelectorAll('input, select').forEach(x => x.addEventListener('input', sync));
       root.querySelectorAll('[data-del]').forEach(b => b.onclick = () => { sync(); added.splice(+b.closest('.gm').dataset.k, 1); draw(); });
@@ -93,12 +113,12 @@
     if (!p || p.gf !== 2) return p;
     return {gf: 1, k: p.k, g: p.g, title: p.ti, sp: p.sp, w: p.w, pt: p.pt, ...(p.rl ? {rl: p.rl.map(x => ({to: x[0], l: x[1]}))} : {}), add: !!p.ad,
       teams: p.T.map(x => ({n: x[0], c: '#' + x[1], f: ink(x[1]), j: x[2] || [x[0]]})),
-      matches: p.M.map(x => ({id: typeof x[0] === 'number' ? 'm' + x[0] : x[0], a: x[1], b: x[2], tr: x[3], ro: x[4], ...(x[5] ? {rlx: x[5]} : {})}))};
+      matches: p.M.map(x => ({id: typeof x[0] === 'number' ? 'm' + x[0] : x[0], a: x[1], b: x[2], tr: x[3], ro: x[4], ...(Array.isArray(x[5]) ? {rlx: x[5]} : {}), ...(typeof x[6] === 'string' ? {ar: x[6]} : {})}))};
   }
   function compact(p) {
     return {gf: 2, k: p.k, g: p.g, ti: p.title, sp: p.sp, w: p.w, pt: p.pt, ...(p.rl ? {rl: p.rl.map(x => [x.to, x.l])} : {}), ad: p.add ? 1 : 0,
       T: p.teams.map(x => { const solo = x.j.length === 1 && x.j[0] === x.n; return solo ? [x.n, x.c.replace('#', '')] : [x.n, x.c.replace('#', ''), x.j]; }),
-      M: p.matches.map(m => { const id = /^m\d+$/.test(m.id) ? +m.id.slice(1) : m.id, row = [id, m.a, m.b, m.tr, m.ro]; if (m.rlx) row.push(m.rlx); return row; })};
+      M: p.matches.map(m => { const id = /^m\d+$/.test(m.id) ? +m.id.slice(1) : m.id, row = [id, m.a, m.b, m.tr, m.ro]; if (m.rlx || m.ar) row.push(m.rlx || 0); if (m.ar) row.push(m.ar); return row; })};
   }
   window.GroupForm = {render, expand, compact};
 })();
