@@ -103,4 +103,5 @@
     </section>`;
   }
   draw();
+  if (!s.done && !s.undo.length) Fiche.offer(root.parentElement, KEY);
 })();

@@ -1039,16 +1039,17 @@
     main.querySelectorAll('[data-gfill]').forEach(b => b.onclick = () => groupFillDialog(groups[+b.dataset.gfill]));
     $('#gScan')?.addEventListener('click', scanDialog);
     $('#gPrint')?.addEventListener('click', printGroups);
-    wire(main, (name, value) => { if (name === 'upDown') { upDown = +value; render(); } });
+    wire(main, (name, value) => { if (name === 'upDown') { upDown = +value; render(); } if (name === 'groupBy') { state.settings.groupBy = value; save(); render(); } });
     wireNext(main);
     $('#clockGo').onclick = toggleClock;
     $('#clockReset').onclick = () => { resetClock(); render(); };
   }
   function groupsCard() {
-    const gs = currentGroups();
+    const gs = currentGroups(), tr = state.tournament, dyn = DYNAMIC.includes(tr.plan) || !!tr.cls, byCourt = state.settings.groupBy === 'terrain';
     if (!gs.length) return '';
     return `<section class="card groups-card"><div class="row-head"><h2>📋 Fiches de groupe</h2><div class="tight-buttons"><button type="button" class="ghost" id="gPrint">🖨️ Imprimer</button><button type="button" class="primary" id="gScan">📷 Scanner les codes</button></div></div>
-      <p class="hint">Chaque ${gs[0].gid.startsWith('T') || gs[0].gid.startsWith('R') ? 'terrain' : 'poule'} note tous ses matchs sur une fiche (QR ou sur ton iPad), puis te montre son code. Les noms viennent de l’appel.</p>
+      ${tr.pools.length > 1 && !dyn ? `<div class="seg two gby" data-name="groupBy"><button type="button" data-gby="poule" data-value="poule" aria-pressed="${!byCourt}"><b>Une fiche par poule</b><small>la poule garde sa fiche</small></button><button type="button" data-gby="terrain" data-value="terrain" aria-pressed="${byCourt}"><b>Un iPad par terrain</b><small>la fiche reste au bord du terrain</small></button></div>` : ''}
+      <p class="hint">${byCourt || (gs[0].gid.startsWith('T') && !dyn) ? 'Laisse un iPad sur chaque terrain : les élèves qui y jouent notent leur match sur la même fiche, rotation après rotation. À la fin du tour, tu scannes le code de chaque iPad.' : dyn ? 'Chaque terrain note son match, puis te montre son code. À chaque rotation, montre le nouveau QR à l’iPad du terrain.' : 'Chaque poule note tous ses matchs sur une fiche (QR ou sur ton iPad), puis te montre son code.'} Les noms viennent de l’appel.</p>
       <div class="obs-list">${gs.map((g, i) => { const d = groupDone(g), n = g.matches.length; return `<div class="obs-row ${d === n && n ? 'is-done' : ''}"><span><b>${esc(g.title)}</b><small>${d === n && n ? '✓ ' : ''}${d} / ${n} match${n > 1 ? 's' : ''} noté${d > 1 ? 's' : ''}${g.add ? ' · ajout possible' : ''}</small></span><button type="button" class="ghost" data-gfill="${i}">Remplir ici</button><button type="button" class="primary" data-gqr="${i}">QR</button></div>`; }).join('')}</div>
     </section>`;
   }
@@ -1129,14 +1130,20 @@
   // ---------- Fiches de groupe : une poule ou un terrain remplit tous ses matchs et rend un seul QR ----------
   // Groupes de la ronde en cours : les poules du tour, sinon les terrains (de la rotation calculée, ou de toute la séance).
   function currentGroups() {
-    const t = state.tournament, phase = t.phase || 1;
+    const t = state.tournament;
     if (!t || t.closed) return [];
+    const phase = t.phase || 1;
     const add = !DYNAMIC.includes(t.plan) && !t.cls && t.plan !== 'championnat';
     if (DYNAMIC.includes(t.plan) || t.cls) {
       const cur = t.matches.filter(m => m.round === t.round), courts = [...new Set(cur.map(m => m.court))].sort((a, b) => a - b);
       return courts.map(c => ({gid: `R${t.round}-T${c}`, title: `Terrain ${c} · rotation ${t.round}`, court: c, pool: cur[0]?.pool, matches: cur.filter(m => m.court === c), add: false}));
     }
     const mine = t.matches.filter(m => (m.phase || 1) === phase);
+    // Un iPad par terrain : une fiche par terrain pour tout le tour, posée au bord du terrain.
+    if (t.pools.length > 1 && state.settings.groupBy === 'terrain') {
+      const courts = [...new Set(mine.map(m => m.court))].sort((a, b) => a - b);
+      return courts.map(c => ({gid: `C${c}@${phase}`, title: `Terrain ${c}` + (phase > 1 ? ' · tour ' + phase : ''), court: c, matches: mine.filter(m => m.court === c), add: false}));
+    }
     if (t.pools.length > 1) return t.pools.filter(p => p.teams.length > 1).map(p => ({gid: `${p.id}@${phase}`, title: p.id + (phase > 1 ? ' · tour ' + phase : ''), pool: p.id, matches: mine.filter(m => m.pool === p.id), add}));
     const courts = [...new Set(mine.map(m => m.court))].sort((a, b) => a - b);
     return courts.map(c => ({gid: `T${c}@${phase}`, title: `Terrain ${c}`, court: c, pool: t.pools[0].id, matches: mine.filter(m => m.court === c), add}));
@@ -1162,6 +1169,15 @@
     if (!t || r.k !== t.id) return 'Cette fiche vient d’un autre tournoi.';
     const g = currentGroups().find(x => x.gid === r.g) || {gid: r.g, matches: t.matches.filter(m => (r.r || []).some(e => e.i === m.id)), add: false};
     const ids = t.groupSnap?.[r.g] || [];
+    // Même fiche remplie sur deux iPad : on prévient avant d'écraser des scores différents.
+    if (r.d) {
+      const from = t.groupFrom?.[r.g];
+      if (from && from !== r.d) {
+        const differ = (r.r || []).some(e => { const id = typeof e.i === 'number' ? 'm' + e.i : e.i, m = id && t.matches.find(x => x.id === id); return m && played(m) && JSON.stringify(m.sets) !== JSON.stringify(e.s); });
+        if (differ && !confirm(`La fiche « ${g.title || r.g.split('@')[0]} » a déjà été scannée depuis un autre iPad, avec des scores différents.\nRemplacer par les scores de ce nouvel iPad ?`)) return 'Code ignoré : les scores du premier iPad sont gardés.';
+      }
+      t.groupFrom = {...t.groupFrom, [r.g]: r.d};
+    }
     let n = 0, extra = 0;
     for (const e of (r.r || []).slice(0, 60)) {
       const sets = (e.s || []).slice(0, 5).map(x => [Math.max(0, Math.min(999, +x[0] || 0)), Math.max(0, Math.min(999, +x[1] || 0))]);
@@ -1184,7 +1200,7 @@
     }
     if (!n) return 'Aucun score lisible sur cette fiche.';
     advance(); save();
-    return {group: true, msg: `${r.g.split('@')[0].replace(/^R\d+-T/, 'Terrain ').replace(/^T(\d+)$/, 'Terrain $1')} · ${n} score${n > 1 ? 's' : ''} reçu${n > 1 ? 's' : ''}${extra ? ` dont ${extra} match${extra > 1 ? 's' : ''} ajouté${extra > 1 ? 's' : ''}` : ''}`};
+    return {group: true, msg: `${r.g.split('@')[0].replace(/^R\d+-T/, 'Terrain ').replace(/^[TC](\d+)$/, 'Terrain $1')} · ${n} score${n > 1 ? 's' : ''} reçu${n > 1 ? 's' : ''}${extra ? ` dont ${extra} match${extra > 1 ? 's' : ''} ajouté${extra > 1 ? 's' : ''}` : ''}`};
   }
   function groupQrDialog(g) {
     const url = groupUrl(groupPayload(g));

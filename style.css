@@ -357,3 +357,7 @@ details.next-card > summary small { color: var(--muted); }
 .ce-dialog .choice b { display: block; }
 .ce-dialog .choice span { color: var(--muted); font-size: .92rem; }
 .ce-dialog .preview pre { white-space: pre-wrap; font-size: .85rem; background: #f4f6f8; padding: 10px; border-radius: 10px; max-height: 40vh; overflow: auto; }
+
+/* Fiche vidée récupérable 10 minutes */
+.fiche-back { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 12px; padding: 10px 14px; border-radius: 14px; background: #fff3e0; color: #7a3d00; font-weight: 650; }
+.gby { margin: 6px 0 10px; }

@@ -43,8 +43,8 @@ try:
    import json as _j; dl.value.save_as('/tmp/ce.json'); _f=_j.load(open('/tmp/ce.json')); assert set(_f)=={'html','text'} and _f['text']==ctxt
    s.screenshot(path=f'{SH}/{vn}-carnet-obs.png')
    s.reload(); s.wait_for_timeout(200); assert s.locator('#result .qr').count()==1   # la fiche est gardée tant qu'on ne la vide pas
-   nk=s.evaluate("Object.keys(localStorage).filter(k=>k.startsWith('terrain-connect-obs-')).length")
-   s.click('#ficheReset'); s.wait_for_timeout(150); assert '✓ Fiche transmise' in s.inner_text('body') and s.evaluate("Object.keys(localStorage).filter(k=>k.startsWith('terrain-connect-obs-')).length")==nk-1, ('reset obs', nk, s.inner_text('body')[:200], s.evaluate('Object.keys(localStorage)'))
+   nk=s.evaluate("Object.keys(localStorage).filter(k=>k.startsWith('terrain-connect-obs-')&&!k.endsWith('-corbeille')).length")
+   s.click('#ficheReset'); s.wait_for_timeout(150); assert '✓ Fiche transmise' in s.inner_text('body') and s.evaluate("Object.keys(localStorage).filter(k=>k.startsWith('terrain-connect-obs-')&&!k.endsWith('-corbeille')).length")==nk-1, ('reset obs', nk, s.inner_text('body')[:200], s.evaluate('Object.keys(localStorage)'))
    s.screenshot(path=f'{SH}/{vn}-fiche-transmise-obs.png'); s.click('#ficheAgain'); s.wait_for_timeout(150); assert s.locator('#result .qr').count()==0 and s.locator('#obsDone').count()==1, 'nouvelle fiche obs'
    s.reload(); s.wait_for_timeout(200); assert s.locator('#result .qr').count()==0, 'fiche vide après rechargement'
    png='data:image/png;base64,'+base64.b64encode(open(f'{SH}/obsqr.png','rb').read()).decode()

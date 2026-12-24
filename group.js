@@ -10,7 +10,7 @@
   if (!p || p.gf !== 1) { form.innerHTML = '<h1>Fiche de groupe</h1><p>Scanne le QR code que te montre ton professeur pour ouvrir la fiche de ton groupe.</p>'; return; }
   const KEY = 'terrain-connect-groupe-' + p.k + '-' + p.g;
   function show(result) {
-    const code = 'TC1G.' + b64(JSON.stringify({k: p.k, g: p.g, r: result.r.map(x => x.i && /^m\d+$/.test(x.i) ? {...x, i: +x.i.slice(1)} : x)}));
+    const code = 'TC1G.' + b64(JSON.stringify({k: p.k, g: p.g, d: Fiche.device(), r: result.r.map(x => x.i && /^m\d+$/.test(x.i) ? {...x, i: +x.i.slice(1)} : x)}));
     const q = qrcode(0, 'L'); q.addData(code); q.make();
     out.hidden = false; form.hidden = true;
     out.innerHTML = `<h2>Montre ce code au prof</h2><div class="qr">${q.createSvgTag({cellSize: 6, margin: 3, scalable: true})}</div>
@@ -30,5 +30,5 @@
   function done(result) { Fiche.save(KEY, result); show(result); }
   let saved = null;
   try { saved = JSON.parse(localStorage.getItem(KEY)); } catch {}
-  if (saved?.r?.length) show(saved); else GroupForm.render(form, p, done);
+  if (saved?.r?.length) show(saved); else { GroupForm.render(form, p, done); Fiche.offer(form.parentElement, KEY); }
 })();

@@ -32,5 +32,5 @@
   function done(result) { Fiche.save(KEY, result); show(result); }
   let saved = null;
   try { saved = JSON.parse(localStorage.getItem(KEY)); } catch {}
-  if (saved?.e?.length) show(saved); else ObsForm.render(form, p, done);
+  if (saved?.e?.length) show(saved); else { ObsForm.render(form, p, done); Fiche.offer(form.parentElement, KEY); }
 })();

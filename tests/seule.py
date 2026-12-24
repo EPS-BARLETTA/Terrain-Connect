@@ -68,7 +68,7 @@ try:
    import json as _j; dl.value.save_as('/tmp/ce.json'); _f=_j.load(open('/tmp/ce.json')); assert set(_f)=={'html','text'} and _f['text']==ctxt
    s.screenshot(path=f'{SH}/{vn}-carnet-marque.png')
    s.reload(); s.wait_for_timeout(200); assert s.locator('.result .qr').count()==1   # la fiche est gardée tant qu'on ne la vide pas
-   s.click('#ficheReset'); s.wait_for_timeout(150); assert '✓ Fiche transmise' in s.inner_text('body') and not s.evaluate("Object.keys(localStorage).some(k=>k.startsWith('terrain-connect-marque-'))"), 'reset marque'
+   s.click('#ficheReset'); s.wait_for_timeout(150); assert '✓ Fiche transmise' in s.inner_text('body') and not s.evaluate("Object.keys(localStorage).some(k=>k.startsWith('terrain-connect-marque-')&&!k.endsWith('-corbeille'))"), 'reset marque'
    s.screenshot(path=f'{SH}/{vn}-fiche-transmise-marque.png'); s.click('#ficheAgain'); s.wait_for_timeout(150); assert s.locator('.result .qr').count()==0 and s.locator('.tap[data-side="0"] output').inner_text()=='0', 'nouvelle fiche marque'
    s.reload(); s.wait_for_timeout(200); assert s.locator('.result .qr').count()==0, 'fiche vide après rechargement'
    d.locator('[data-close]').last.click()
