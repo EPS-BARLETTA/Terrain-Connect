@@ -9,7 +9,7 @@ try:
  with sync_playwright() as pw:
   b=pw.chromium.launch(executable_path=os.getenv('CHROME_BIN','/usr/bin/google-chrome'),args=['--no-sandbox'])
   for vn,vp in (('ipad',{'width':1180,'height':820}),('phone',{'width':390,'height':844})):
-   c=b.new_context(viewport=vp,locale='fr-FR'); p=c.new_page(); errs=[]; p.on('pageerror',lambda e:errs.append(str(e))); p.on('dialog',lambda d:d.accept())
+   c=b.new_context(viewport=vp,locale='fr-FR',accept_downloads=True); p=c.new_page(); errs=[]; p.on('pageerror',lambda e:errs.append(str(e))); p.on('dialog',lambda d:d.accept())
    p.goto('http://127.0.0.1:8131/'); p.wait_for_timeout(300)
    p.screenshot(path=f'{SH}/{vn}-0-mode.png')
    p.locator('[data-sport=collectif]').click(); p.wait_for_timeout(100)
@@ -60,6 +60,13 @@ try:
    s.screenshot(path=f'{SH}/{vn}-4-marque.png')
    s.click('#finish'); s.wait_for_timeout(200)
    s.locator('.result .qr').screenshot(path=f'{SH}/qr.png'); s.screenshot(path=f'{SH}/{vn}-5-marque-resultat.png',full_page=True)
+   # carnet personnel de l'élève : copie + ouverture du carnet, ou fichier à importer
+   s.click('#ceOpen'); s.wait_for_timeout(150); assert s.locator('#ceDialog[open] .choice').count()==3
+   ctxt=s.text_content('#ceDialog pre'); assert 'TERRAINCONNECT' in ctxt and 'Fiche de marque' in ctxt, ctxt
+   with s.expect_download() as dl: s.click('[data-ce=file]')
+   assert dl.value.suggested_filename.startswith('TerrainConnect_') and dl.value.suggested_filename.endswith('.json')
+   import json as _j; dl.value.save_as('/tmp/ce.json'); _f=_j.load(open('/tmp/ce.json')); assert set(_f)=={'html','text'} and _f['text']==ctxt
+   s.screenshot(path=f'{SH}/{vn}-carnet-marque.png')
    s.reload(); s.wait_for_timeout(200); assert s.locator('.result .qr').count()==1   # la fiche est gardée tant qu'on ne la vide pas
    s.click('#ficheReset'); s.wait_for_timeout(150); assert '✓ Fiche transmise' in s.inner_text('body') and not s.evaluate("Object.keys(localStorage).some(k=>k.startsWith('terrain-connect-marque-'))"), 'reset marque'
    s.screenshot(path=f'{SH}/{vn}-fiche-transmise-marque.png'); s.click('#ficheAgain'); s.wait_for_timeout(150); assert s.locator('.result .qr').count()==0 and s.locator('.tap[data-side="0"] output').inner_text()=='0', 'nouvelle fiche marque'

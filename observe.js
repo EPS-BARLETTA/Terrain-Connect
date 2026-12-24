@@ -16,9 +16,18 @@
     out.hidden = false; form.hidden = true;
     out.innerHTML = `<h2>Montre ce code au prof</h2><div class="qr">${q.createSvgTag({cellSize: 6, margin: 3, scalable: true})}</div>
       <p class="center">${result.e.length} fiche${result.e.length > 1 ? 's' : ''} · ${p.tpl.title}</p>
-      <div class="actions">${Fiche.button()}<button type="button" class="ghost" id="again">Corriger la fiche</button></div>`;
+      <div class="actions">${CarnetEleve.button()}${Fiche.button()}<button type="button" class="ghost" id="again">Corriger la fiche</button></div>`;
+    CarnetEleve.wire(out, () => ({title: p.tpl.title, text: carnetText(result)}));
     Fiche.wire(out, KEY, () => { out.hidden = true; form.hidden = false; ObsForm.render(form, p, done); });
     document.getElementById('again').onclick = () => { out.hidden = true; form.hidden = false; ObsForm.render(form, p, done); };
+  }
+  // Texte pour le carnet personnel de l'élève : la fiche remplie, critère par critère.
+  function carnetText(result) {
+    const ctx = p.ctx || {}, L = ['📝 TERRAINCONNECT · ' + p.tpl.title, CarnetEleve.today()];
+    if (ctx.tr || ctx.ro) L.push([ctx.tr ? 'Terrain ' + ctx.tr : '', ctx.ro ? 'rotation ' + ctx.ro : ''].filter(Boolean).join(' · '));
+    if (ctx.a && ctx.b) L.push(ctx.a.n + ' contre ' + ctx.b.n);
+    result.e.forEach(e => { L.push('', '👤 ' + ((e.w || []).map(i => p.who[i]).filter(Boolean).join(', ') || 'Fiche')); ObsForm.details(p.tpl, e).forEach(([l, v]) => L.push('• ' + l + ' : ' + v)); });
+    return L.join('\n');
   }
   function done(result) { Fiche.save(KEY, result); show(result); }
   let saved = null;

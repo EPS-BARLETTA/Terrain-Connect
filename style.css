@@ -331,3 +331,29 @@ body.observe { background: var(--bg); }
 /* Fiche transmise */
 .fiche-sent h2{color:#1e7a46}
 #ficheReset{margin-right:.5rem}
+
+/* Annuler la dernière suite */
+.undo-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 0 0 14px; padding: 10px 14px; border-radius: 14px; background: #eef2f6; }
+.undo-bar span { color: var(--muted); }
+/* « Et ensuite ? » replié tant que la ronde n'est pas finie */
+details.next-card > summary { list-style: none; cursor: pointer; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; }
+details.next-card > summary::-webkit-details-marker { display: none; }
+details.next-card > summary h2 { margin: 0; }
+details.next-card > summary h2::after { content: ' ▾'; color: var(--muted); font-size: .9em; }
+details.next-card[open] > summary h2::after { content: ' ▴'; }
+details.next-card > summary small { color: var(--muted); }
+/* Scanner : groupes reçus */
+.scan-list { margin-top: 8px; }
+.scan-sum { margin: 0 0 6px; font-weight: 700; }
+.scan-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.scan-chips span { padding: 4px 10px; border-radius: 999px; background: #eef2f6; color: var(--muted); font-weight: 650; font-size: .9rem; }
+.scan-chips .is-part { background: #fff3e0; color: #9a4a00; }
+.scan-chips .is-done { background: #e3f4ea; color: #1e7a46; }
+
+/* Enregistrer dans mon carnet (carnet personnel de l'élève) */
+.btn-carnet { min-height: 48px; padding: 0 18px; border-radius: 12px; font-weight: 700; background: #6b3fa0; color: #fff; border: 0; }
+.ce-dialog { max-width: min(520px, 94vw); border: 0; border-radius: 18px; padding: 18px; }
+.ce-dialog .choice { display: block; width: 100%; text-align: left; margin: 8px 0; padding: 12px 14px; border-radius: 14px; border: 1px solid var(--line); background: #fff; }
+.ce-dialog .choice b { display: block; }
+.ce-dialog .choice span { color: var(--muted); font-size: .92rem; }
+.ce-dialog .preview pre { white-space: pre-wrap; font-size: .85rem; background: #f4f6f8; padding: 10px; border-radius: 10px; max-height: 40vh; overflow: auto; }

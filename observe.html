@@ -6,11 +6,13 @@
   <meta name="theme-color" content="#123a5c">
   <title>Fiche d’observation · TerrainConnect</title>
   <link rel="icon" href="icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="style.css?v=9">
+  <link rel="stylesheet" href="style.css?v=11">
   <script defer src="lib/qrcode.js"></script>
   <script defer src="obs-form.js?v=1"></script>
   <script defer src="fiche.js?v=1"></script>
-  <script defer src="observe.js?v=2"></script>
+  <script defer src="carnet-eleve.js?v=1"></script>
+  <script defer src="observe.js?v=3"></script>
+  <script>if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});</script>
 </head>
 <body class="observe">
   <main><section class="card" id="form"></section><section class="card result" id="result" hidden></section></main>

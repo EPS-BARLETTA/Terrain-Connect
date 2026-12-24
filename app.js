@@ -97,7 +97,9 @@
   function flushCarnet() {
     clearTimeout(saveTimer); saveTimer = 0;
     if (!classe) return;
-    Carnet.storage.set({tc: 1, data: state}).catch(() => toast('Travail non gardé dans le carnet. Réessaie.'));
+    // Le carnet garde 500 ko par appli : si c'est trop lourd, la photo « Annuler » reste seulement en mémoire.
+    const data = JSON.stringify(state).length > 400000 ? {...state, undo: undefined} : state;
+    Carnet.storage.set({tc: 1, data}).catch(() => toast('Travail non gardé dans le carnet. Réessaie.'));
     sendResults();
   }
   addEventListener('pagehide', () => { if (embedded && saveTimer) flushCarnet(); });
@@ -108,7 +110,7 @@
     const keep = fresh();
     state = {...keep, ...saved, settings: {...keep.settings, ...saved.settings, roles: {...keep.settings.roles, ...saved.settings?.roles}}};
     if (saved.chosen === undefined) state.chosen = !!(saved.teams?.length || saved.tournament || saved.history?.length);
-    if (!sameDay) Object.assign(state, {teams: [], tournament: null, step: 'reglages'});
+    if (!sameDay) { Object.assign(state, {teams: [], tournament: null, step: 'reglages'}); delete state.undo; }
   }
 
   // ---------- Joueurs ----------
@@ -210,6 +212,7 @@
     return rounds;
   }
   function buildTournament() {
+    delete state.undo;
     const s = state.settings;
     if (DYNAMIC.includes(s.plan)) return startDynamic();
     if (s.plan === 'championnat') return startChamp();
@@ -784,14 +787,17 @@
         <button type="button" data-sport="collectif" class="mode is-collectif"><span>⚽🏀🤾</span><b>Sports collectifs</b><small>Équipes de couleur, matchs par terrain, temps de jeu maximum, rôles d’arbitre et de coach.</small></button>
         <button type="button" data-sport="raquette" class="mode is-raquette"><span>🏸🏓🎾</span><b>Sports de raquette</b><small>Simple ou double, sets, poules de niveau, montée-descente, fiche précise de chaque joueur.</small></button>
       </div>
-    </section>`;
+    </section>
+    ${embedded || state.history.length ? '' : `<p class="center restore-line"><button type="button" class="ghost" id="backupLoad">📂 Restaurer une sauvegarde</button><input type="file" id="backupFile" accept=".json,application/json" hidden></p>`}`;
     main.querySelectorAll('[data-sport]').forEach(b => b.onclick = () => { if (switchSport(b.dataset.sport)) { save(); render(); } });
+    wireSafety(main);
   }
   function renderSettings() {
     if (!state.chosen) return renderModeChoice();
     const s = state.settings, n = players().length, plan = teamPlan(), playing = Math.min(s.courts * 2, plan.count);
     const groups = classe?.groups?.length;
     main.innerHTML = `
+      ${safetyCard(true)}
       ${embedded ? '' : `<section class="card">
         <h2>Les joueurs</h2>
         <p class="hint">Un nom par ligne. Depuis le carnet, la classe arrive toute seule avec l'appel.</p>
@@ -1013,9 +1019,9 @@
         ${tour.plan === 'montee' && tour.waiting && slot === tour.slots ? `<p class="resting"><b>En attente :</b> ${pill(tour.waiting, 'small')} <small>entre au dernier terrain à la rotation suivante</small></p>` : ''}
         ${tour.plan === 'suisse' && tour.lastBye && slot === tour.slots ? `<p class="resting"><b>Exempt :</b> ${pill(tour.lastBye, 'small')} <small>marque le point de la victoire</small></p>` : ''}
       </section>
+      ${undoBar()}
       ${groupsCard()}
       ${nextCard()}
-      ${s.scoring === 'eleves' ? '<div class="actions"><button type="button" class="primary big" id="scan">📷 Scanner une fiche de marque</button></div>' : ''}
       <details class="card all-matches">
         <summary><h2>Tous les matchs</h2><small>${tour.matches.filter(played).length} / ${tour.matches.length} joués</small></summary>
         <div class="table-wrap"><table class="standings compact"><tbody>${tour.matches.map(m => `<tr data-score="${m.id}" class="clickable ${played(m) ? 'is-played' : ''}"><td>R${m.slot}</td><td>T${m.court}</td>${tour.pools.length > 1 ? `<td>${m.pool.replace('Poule ', '')}</td>` : ''}<td>${pill(m.a, 'small')}</td><td class="score">${played(m) ? esc(scoreText(m.sets)) : '–'}</td><td>${pill(m.b, 'small')}</td>${s.scoring === 'eleves' ? `<td><button type="button" class="ghost mini" data-qr="${m.id}">QR</button></td>` : ''}</tr>`).join('')}</tbody></table></div>
@@ -1041,7 +1047,7 @@
   function groupsCard() {
     const gs = currentGroups();
     if (!gs.length) return '';
-    return `<section class="card groups-card"><div class="row-head"><h2>📋 Fiches de groupe</h2><div class="tight-buttons"><button type="button" class="ghost" id="gPrint">🖨️ Imprimer</button><button type="button" class="primary" id="gScan">📷 Scanner</button></div></div>
+    return `<section class="card groups-card"><div class="row-head"><h2>📋 Fiches de groupe</h2><div class="tight-buttons"><button type="button" class="ghost" id="gPrint">🖨️ Imprimer</button><button type="button" class="primary" id="gScan">📷 Scanner les codes</button></div></div>
       <p class="hint">Chaque ${gs[0].gid.startsWith('T') || gs[0].gid.startsWith('R') ? 'terrain' : 'poule'} note tous ses matchs sur une fiche (QR ou sur ton iPad), puis te montre son code. Les noms viennent de l’appel.</p>
       <div class="obs-list">${gs.map((g, i) => { const d = groupDone(g), n = g.matches.length; return `<div class="obs-row ${d === n && n ? 'is-done' : ''}"><span><b>${esc(g.title)}</b><small>${d === n && n ? '✓ ' : ''}${d} / ${n} match${n > 1 ? 's' : ''} noté${d > 1 ? 's' : ''}${g.add ? ' · ajout possible' : ''}</small></span><button type="button" class="ghost" data-gfill="${i}">Remplir ici</button><button type="button" class="primary" data-gqr="${i}">QR</button></div>`; }).join('')}</div>
     </section>`;
@@ -1139,12 +1145,16 @@
     const t = state.tournament, s = state.settings;
     const ids = [...new Set(g.matches.flatMap(m => [m.a, m.b]).concat(g.pool && t.pools.length > 1 ? t.pools.find(p => p.id === g.pool)?.teams || [] : []))];
     t.groupSnap = {...t.groupSnap, [g.gid]: ids};
-    const side = id => { const x = team(id); return {n: x.name, c: x.bg, f: x.fg, j: x.ids.map(nameOf)}; };
+    // Noms courts dans le QR (« Léa M. ») : plus léger à scanner. Nom complet si deux élèves du groupe se confondraient.
+    const all = ids.flatMap(id => team(id).ids.map(nameOf)), shortOf = full => { const w = String(full).trim().split(/\s+/); return w.length > 1 ? w[0] + ' ' + w[w.length - 1][0] + '.' : full; };
+    const nick = full => { const sh = shortOf(full); return all.filter(x => shortOf(x) === sh).length > 1 ? full : sh; };
+    const side = id => { const x = team(id), solo = x.ids.length === 1 && x.name === nameOf(x.ids[0]); return {n: solo ? nick(x.name) : x.name, c: x.bg, f: x.fg, j: x.ids.map(id => nick(nameOf(id)))}; };
     return {gf: 1, k: t.id, g: g.gid, title: g.title, sp: racket() ? 'r' : 'c', w: racket() ? s.setsToWin : 1, pt: s.points,
       ...(ronde() ? {rl: relay().map(seg => ({to: seg[2], l: seg[0] === 'd' ? 'Double' : 'Simple J' + seg[1]}))} : {}),
       teams: ids.map(side), add: g.add,
       matches: g.matches.map(m => ({id: m.id, a: ids.indexOf(m.a), b: ids.indexOf(m.b), tr: m.court, ro: m.slot, ...(ronde() ? {rlx: relay().map(seg => relayLabel(seg, m).replace(/&#39;/g, '’') + ' · jusqu’à ' + seg[2])} : {})}))};
   }
+  const groupUrl = p => new URL('group.html', location.href).href.split('#')[0] + '#' + b64(JSON.stringify(GroupForm.compact(p)));
   const groupDone = g => g.matches.filter(played).length;
   // Range les scores d'un groupe (scan ou saisie sur l'iPad). Un nouveau scan corrige l'ancien, sans doublon.
   function importGroup(r) {
@@ -1157,6 +1167,7 @@
       const sets = (e.s || []).slice(0, 5).map(x => [Math.max(0, Math.min(999, +x[0] || 0)), Math.max(0, Math.min(999, +x[1] || 0))]);
       if (!sets.length) continue;
       const relayRows = Array.isArray(e.rl) ? e.rl.slice(0, 4).map(x => x && x[0] != null && x[1] != null ? [+x[0], +x[1]] : [null, null]) : null;
+      if (typeof e.i === 'number') e.i = 'm' + e.i;   // QR allégé : numéro du match
       let m = e.i ? t.matches.find(x => x.id === e.i) : t.matches.find(x => x.uid && x.uid === e.u);
       if (!m && e.u && g.add) {
         const a = ids[+e.a], b = ids[+e.b];
@@ -1176,7 +1187,7 @@
     return {group: true, msg: `${r.g.split('@')[0].replace(/^R\d+-T/, 'Terrain ').replace(/^T(\d+)$/, 'Terrain $1')} · ${n} score${n > 1 ? 's' : ''} reçu${n > 1 ? 's' : ''}${extra ? ` dont ${extra} match${extra > 1 ? 's' : ''} ajouté${extra > 1 ? 's' : ''}` : ''}`};
   }
   function groupQrDialog(g) {
-    const url = new URL('group.html', location.href).href.split('#')[0] + '#' + b64(JSON.stringify(groupPayload(g)));
+    const url = groupUrl(groupPayload(g));
     save();
     openDialog(`<h2>Fiche de groupe · ${esc(g.title)}</h2><p class="hint">Un élève du groupe scanne ce code avec l’appareil photo de son iPad ou de son téléphone. Le groupe note tous ses matchs, puis te montre le code du résultat.</p>
       <div class="qr">${qrSvg(url)}</div>
@@ -1195,7 +1206,7 @@
   function printGroups() {
     const box = document.getElementById('print') || document.body.appendChild(Object.assign(document.createElement('div'), {id: 'print'}));
     const n = racket() ? (ronde() ? relay().length : Math.max(1, Math.abs(state.settings.setsToWin)) + (state.settings.setsToWin === 2 ? 1 : 0)) : 1;
-    box.innerHTML = currentGroups().map(g => { const p = groupPayload(g), url = new URL('group.html', location.href).href.split('#')[0] + '#' + b64(JSON.stringify(p));
+    box.innerHTML = currentGroups().map(g => { const p = groupPayload(g), url = groupUrl(p);
       return `<section class="print-page"><header><div><h1>${esc(g.title)}</h1><p>${esc(classe?.class?.name || '')} · ${dateFr(state.date)}${state.activity ? ' · ' + esc(state.activity) : ''}</p></div><div class="print-qr">${qrSvg(url)}<small>Fiche numérique</small></div></header>
         <table><thead><tr><th>Match</th><th>Contre</th>${Array.from({length: n}, (_, i) => `<th>${ronde() ? 'Relais ' + (i + 1) : racket() && state.settings.setsToWin ? 'Set ' + (i + 1) : 'Score'}</th>`).join('')}<th>Arbitre</th></tr></thead>
         <tbody>${g.matches.map(m => `<tr><td><b>${esc(team(m.a)?.name)}</b><small>${esc((team(m.a)?.ids || []).map(nameOf).join(', '))}</small></td><td><b>${esc(team(m.b)?.name)}</b><small>${esc((team(m.b)?.ids || []).map(nameOf).join(', '))}</small></td>${Array.from({length: n}, () => '<td class="box">&nbsp;–&nbsp;</td>').join('')}<td>${esc(m.roles.arbitre ? team(m.roles.arbitre)?.name : '')}</td></tr>`).join('')}
@@ -1298,13 +1309,21 @@
     return {m};
   }
   let stream = null;
+  // Pendant le scan : où en est chaque groupe de la ronde (✓ reçu, ou ce qu'il reste).
+  function scanList() {
+    const gs = state.tournament ? currentGroups() : [];
+    if (gs.length < 2) return '';
+    const left = gs.filter(g => groupDone(g) < g.matches.length);
+    return `<p class="scan-sum">${left.length ? `Reste ${plural(left.length, 'groupe')}` : '✓ Tous les groupes sont reçus'}</p><div class="scan-chips">${gs.map(g => { const d = groupDone(g), n = g.matches.length; return `<span class="${d === n && n ? 'is-done' : d ? 'is-part' : ''}">${d === n && n ? '✓ ' : ''}${esc(g.title)}${d && d < n ? ` · ${d}/${n}` : ''}</span>`; }).join('')}</div>`;
+  }
   function stopCamera() { stream?.getTracks().forEach(t => t.stop()); stream = null; }
   dialog.addEventListener('close', stopCamera);
   function scanDialog() {
-    openDialog(`<h2>Scanner une fiche de marque</h2>
-      <p class="hint">Vise le code affiché sur l’appareil du marqueur.</p>
+    openDialog(`<h2>Scanner les codes des élèves</h2>
+      <p class="hint">Fiche de groupe, de marque ou d’observation : vise le code affiché sur l’appareil. La caméra reste ouverte pour le code suivant.</p>
       <div class="camera"><video id="video" playsinline muted></video><canvas id="canvas" hidden></canvas></div>
       <p id="scanMsg" class="scan-msg" role="status">Ouverture de la caméra…</p>
+      <div id="scanList" class="scan-list">${scanList()}</div>
       <div class="actions tight"><button type="button" class="ghost" data-close>Fermer</button></div>`, async d => {
       const video = $('#video', d), canvas = $('#canvas', d), msg = $('#scanMsg', d), ctx = canvas.getContext('2d', {willReadFrequently: true});
       try {
@@ -1326,7 +1345,7 @@
             last = code.data;
             const res = importSheet(code.data);
             if (typeof res === 'string') msg.textContent = '⚠️ ' + res;
-            else { msg.textContent = res.group ? `✓ ${res.msg}` : res.obs ? `✓ ${res.obs}` : `✓ Terrain ${res.m.court} : ${team(res.m.a).name} ${scoreText(res.m.sets)} ${team(res.m.b).name}`; beep(); render(); }
+            else { msg.textContent = res.group ? `✓ ${res.msg}` : res.obs ? `✓ ${res.obs}` : `✓ Terrain ${res.m.court} : ${team(res.m.a).name} ${scoreText(res.m.sets)} ${team(res.m.b).name}`; beep(); render(); const box = $('#scanList', d); if (box) box.innerHTML = scanList(); }
           }
         }
         setTimeout(() => requestAnimationFrame(tick), 180);
@@ -1336,7 +1355,7 @@
   }
 
   // ----- 4. Classement -----
-  let upDown = 1, poolEdit = false, poolPick = null;
+  let upDown = 1, poolEdit = false, poolPick = null, nextOpen = false;
   // « Et maintenant ? » : toutes les suites possibles quand une ronde, un tour ou une phase est jouée.
   function nextCard() {
     const t = state.tournament, phase = t.phase || 1, dyn = DYNAMIC.includes(t.plan) || !!t.cls;
@@ -1357,13 +1376,30 @@
       if (!t.cls) opt.push(['final', '🌍 Phase finale', 'un match pour chaque place, du premier au dernier']);
     }
     opt.push(['stop', '🏁 Arrêter et archiver', 'le classement du jour part dans les fiches et le suivi']);
-    return `<section class="card next-card"><h2>${left ? 'Et ensuite ?' : '✓ Ronde terminée · et maintenant ?'}</h2>
-      ${left ? `<p class="warn">Il reste ${plural(left, 'match')} sans score dans cette ${dyn ? 'rotation' : 'ronde'}.</p>` : ''}
+    const list = `<div class="next-list">`;
+    if (left) return `<details class="card next-card is-waiting" ${nextOpen ? 'open' : ''}><summary><h2>Et ensuite ?</h2><small>à la fin de la ${dyn ? 'rotation' : 'ronde'} · ${plural(left, 'match')} sans score</small></summary>
+      <p class="warn">Il reste ${plural(left, 'match')} sans score dans cette ${dyn ? 'rotation' : 'ronde'}.</p>
+      ${list}${opt.map(([k, title, hint, extra]) => `<div class="next-opt"><div><b>${title}</b><small>${hint}</small>${extra || ''}</div><button type="button" class="${k === 'stop' ? 'ghost' : 'primary'}" data-next="${k}">${k === 'stop' ? 'Arrêter' : 'Lancer'}</button></div>`).join('')}</div></details>`;
+    return `<section class="card next-card"><h2>✓ Ronde terminée · et maintenant ?</h2>
       <div class="next-list">${opt.map(([k, title, hint, extra]) => `<div class="next-opt"><div><b>${title}</b><small>${hint}</small>${extra || ''}</div><button type="button" class="${k === 'stop' ? 'ghost' : 'primary'}" data-next="${k}">${k === 'stop' ? 'Arrêter' : 'Lancer'}</button></div>`).join('')}</div>
       ${state.settings.poolSize ? '' : ''}</section>`;
   }
+  function undoBar() {
+    const u = state.undo;
+    return u ? `<div class="undo-bar"><span>Dernière suite : <b>${esc(u.label)}</b></span><button type="button" class="ghost" data-undo>↶ Annuler</button></div>` : '';
+  }
+  function undoLast() {
+    const u = state.undo;
+    if (!u) return;
+    const after = JSON.parse(u.t), now = state.tournament, since = now ? now.matches.filter(m => played(m) && !after.matches.some(x => x.id === m.id && JSON.stringify(x.sets) === JSON.stringify(m.sets))).length : 0;
+    if (!confirm(`Annuler « ${u.label} » et revenir au tournoi d’avant ?${since ? `\n${plural(since, 'score')} noté${since > 1 ? 's' : ''} depuis ${since > 1 ? 'seront retirés' : 'sera retiré'}.` : ''}`)) return;
+    state.tournament = after; state.teams = JSON.parse(u.teams); delete state.undo;
+    timer.slot = firstOpenSlot(); save(); render(); toast('Retour au tournoi d’avant');
+  }
   function wireNext(root) {
     const t = state.tournament;
+    root.querySelectorAll('[data-undo]').forEach(b => b.onclick = undoLast);
+    root.querySelectorAll('details.next-card').forEach(d => d.ontoggle = () => { nextOpen = d.open; });
     root.querySelectorAll('[data-next]').forEach(b => b.onclick = () => {
       const k = b.dataset.next, dyn = DYNAMIC.includes(t.plan) || !!t.cls;
       if (k === 'new') return go('equipes');
@@ -1371,6 +1407,9 @@
       const stage = dyn ? t.matches.filter(m => m.round === t.round) : t.matches.filter(m => (m.phase || 1) === (t.phase || 1));
       const left = stage.filter(m => !played(m)).length;
       if (left && !confirm(`${plural(left, 'match')} sans score. Continuer quand même ? Ils resteront sans score.`)) return;
+      const titles = {updown: 'Montée-descente', relaunch: 'Nouvelle ronde', placement: 'Matchs de classement', level: 'Groupes de niveau', final: 'Phase finale', more: 'Rotation de plus', stop: 'Arrêter et archiver'};
+      // Photo du tournoi avant la suite : un appui sur « Annuler » revient exactement ici.
+      state.undo = {label: titles[k], at: Date.now(), t: JSON.stringify(t), teams: JSON.stringify(state.teams)};
       if (k === 'stop') { t.closed = true; save(); render(); return toast('Tournoi archivé'); }
       ({updown: () => nextPhase(upDown), relaunch, placement: startPlacement, level: regroupLevel, final: startFinal, more: () => { t.rounds++; nextRound(); }})[k]();
       save(); go('matchs'); toast({updown: 'Nouveau tour lancé', relaunch: 'Nouvelle ronde lancée', placement: 'Matchs de classement prêts', level: 'Nouveaux groupes de niveau', final: 'Phase finale prête', more: 'Rotation suivante prête'}[k]);
@@ -1400,7 +1439,7 @@
     const editable = POOLED.includes(plan) && tour.pools.length > 1 && !tour.cls && !tour.matches.some(m => (m.phase || 1) === phase && played(m));
     const editBar = editable ? `<div class="actions"><button type="button" class="${poolEdit ? 'primary' : 'ghost'}" id="poolEdit">${poolEdit ? '✓ Terminer la modification des poules' : '✎ Modifier les poules'}</button></div>${poolEdit ? '<p class="hint center">Touche une équipe, puis « Mettre ici » sur sa nouvelle poule. Les matchs se refont tout seuls.</p>' : ''}` : '';
     if (!editable) poolEdit = false;
-    main.innerHTML = champHead + editBar + (tour.cls ? general : '') + nextCard() + (phase > 1 && plan === 'poules' ? `<p class="phase-title">Tour ${phase}</p>` : '') + tour.pools.map(pool => {
+    main.innerHTML = champHead + editBar + (tour.cls ? general : '') + undoBar() + nextCard() + (phase > 1 && plan === 'poules' ? `<p class="phase-title">Tour ${phase}</p>` : '') + tour.pools.map(pool => {
       const rows = standings(pool), done = tour.matches.filter(m => current(m) && m.pool === pool.id && played(m)).length, total = tour.matches.filter(m => current(m) && m.pool === pool.id).length;
       return `<section class="card ${poolEdit ? 'is-editing' : ''}" data-pool="${esc(pool.id)}">
         <div class="row-head"><h2>${tour.pools.length > 1 ? pool.id : 'Classement'}${phase > 1 ? ` <small>tour ${phase}</small>` : ''}</h2>${poolEdit ? (poolPick && !pool.teams.includes(poolPick) ? '<button type="button" class="primary" data-drop>Mettre ici</button>' : '') : `<small>${done} / ${total} matchs joués</small>`}</div>
@@ -1574,6 +1613,7 @@
       return r;
     }).sort((a, b) => b.pts - a.pts || b.diff - a.diff) : [];
     main.innerHTML = `
+      ${safetyCard()}
       ${teamRows.length ? `<section class="card"><h2>🏆 Classement du cycle</h2><div class="table-wrap"><table class="standings"><thead><tr><th>#</th><th>Équipe</th><th>J</th><th>V</th><th>N</th><th>D</th><th>Diff.</th><th>Pts</th></tr></thead>
         <tbody>${teamRows.map((r, i) => `<tr><td><b>${i + 1}</b></td><td><span class="pill" style="--bg:${r.t.bg};--fg:${r.t.fg}">${esc(r.t.name)}</span></td><td>${r.j}</td><td>${r.v}</td><td>${r.n}</td><td>${r.d}</td><td>${r.diff > 0 ? '+' : ''}${r.diff}</td><td><b>${r.pts}</b></td></tr>`).join('')}</tbody></table></div></section>` : ''}
       <section class="card"><h2>Les séances</h2><ul class="games">${state.history.slice().reverse().map(h => `<li><span>${dateFr(h.date)}${h.activity ? ' · ' + esc(h.activity) : ''}</span><b>${plural(h.matches.length, 'match')}</b><small>${h.sport === 'raquette' ? (h.format === 'double' ? 'Raquette · double' : 'Raquette · simple') : plural(h.teams.length, 'équipe')}</small></li>`).join('')}</ul></section>
@@ -1581,6 +1621,50 @@
         <tbody>${rows.map(r => `<tr data-id="${r.id}" class="clickable"><td><b>${esc(nameOf(r.id))}</b></td><td>${r.sessions}</td><td>${r.j}</td><td>${r.v}</td><td>${r.n}</td><td>${r.d}</td><td>${r.j ? Math.round(100 * r.v / r.j) + ' %' : '–'}</td><td>${r.roles}</td></tr>`).join('')}</tbody></table></div>
         <p class="hint">Touche un élève pour voir sa fiche.</p></section>`;
     main.querySelectorAll('tr[data-id]').forEach(tr => tr.onclick = () => personDialog(tr.dataset.id));
+    wireSafety(main);
+  }
+
+  // ---------- Sauvegarde hors carnet ----------
+  // Ouverte seule dans Safari, l'appli peut perdre ses données après 7 jours sans visite.
+  // Depuis le carnet, tout est gardé dans le carnet. Sinon : écran d'accueil + fichier de sauvegarde.
+  const standalone = () => matchMedia?.('(display-mode: standalone)').matches || navigator.standalone === true;
+  if (!embedded) navigator.storage?.persist?.().catch(() => {});
+  function safetyCard(short) {
+    if (embedded) return '';
+    if (short) return standalone() || !(state.history.length || state.tournament) ? '' : '<p class="warn safety-line">⚠️ Ouverte hors du carnet : pense à sauvegarder dans « Suivi » (Safari peut effacer après 7 jours sans visite).</p>';
+    return `<section class="card safety"><h2>💾 Garder ton travail</h2>
+      <p class="hint">${standalone() ? 'TerrainConnect est sur ton écran d’accueil : ton travail est gardé sur cet appareil.' : 'Ouverte dans Safari hors du carnet, l’appli peut perdre ses données après 7 jours sans visite. Le plus sûr : l’ouvrir depuis le carnet, ou l’ajouter à l’écran d’accueil (Partager → « Sur l’écran d’accueil »).'} Un fichier de sauvegarde permet aussi de tout retrouver, même sur un autre appareil.</p>
+      <div class="actions tight"><button type="button" class="ghost" id="backupLoad">📂 Restaurer</button><button type="button" class="primary" id="backupSave">💾 Sauvegarder</button></div>
+      <input type="file" id="backupFile" accept=".json,application/json" hidden></section>`;
+  }
+  function wireSafety(root) {
+    root.querySelector('#backupSave')?.addEventListener('click', () => {
+      const blob = new Blob([JSON.stringify({app: 'TerrainConnect', v: 1, saved: new Date().toISOString(), state})], {type: 'application/json'});
+      const a = Object.assign(document.createElement('a'), {href: URL.createObjectURL(blob), download: `TerrainConnect sauvegarde ${today()}.json`});
+      document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+      toast('Sauvegarde téléchargée');
+    });
+    const file = root.querySelector('#backupFile');
+    root.querySelector('#backupLoad')?.addEventListener('click', () => file.click());
+    file?.addEventListener('change', async () => {
+      let data = null;
+      try { data = JSON.parse(await file.files[0].text()); } catch {}
+      file.value = '';
+      if (data?.app !== 'TerrainConnect' || data.state?.v !== 1) return toast('Ce fichier n’est pas une sauvegarde TerrainConnect.');
+      restoreBackup(data.state);
+    });
+  }
+  // Rien n'est effacé : les séances des deux côtés sont gardées ; le tournoi en cours n'est remplacé qu'avec ton accord.
+  function restoreBackup(b) {
+    const known = new Set(state.history.map(h => h.id)), add = (b.history || []).filter(h => !known.has(h.id));
+    state.history = [...state.history, ...add].sort((x, y) => String(x.date).localeCompare(String(y.date)));
+    let took = false;
+    if (b.tournament && (!state.tournament || confirm('La sauvegarde contient aussi un tournoi. Remplacer le tournoi en cours par celui de la sauvegarde ?'))) {
+      Object.assign(state, {tournament: b.tournament, teams: b.teams || [], settings: {...state.settings, ...b.settings}, bySport: b.bySport || state.bySport, fixed: b.fixed ?? state.fixed, champ: b.champ ?? state.champ, date: b.date || state.date, chosen: true});
+      if (!state.roster.length || confirm('Reprendre aussi la liste des élèves de la sauvegarde ?')) state.roster = b.roster || state.roster;
+      delete state.undo; took = true;
+    }
+    save(); render(); toast(`Sauvegarde restaurée · ${plural(add.length, 'séance')} ajoutée${add.length > 1 ? 's' : ''}${took ? ' · tournoi repris' : ''}`);
   }
 
   // ---------- Petits messages ----------
@@ -1625,7 +1709,7 @@
       set(o) { Object.assign(state.settings, o, {roles: {...state.settings.roles, ...(o.roles || {})}}); },
       teams() { buildTeams(); }, build() { state.teams = state.teams.filter(t => t.ids.length); buildTournament(); },
       placement: () => startPlacement(), final: () => startFinal(), next: k => nextPhase(k), advance,
-      level: () => regroupLevel(), relaunch: () => relaunch(), more() { state.tournament.rounds++; nextRound(); }, groups: () => currentGroups(), payload: g => groupPayload(g), importGroup: r => importGroup(r),
+      level: () => regroupLevel(), relaunch: () => relaunch(), more() { state.tournament.rounds++; nextRound(); }, groups: () => currentGroups(), payload: g => groupPayload(g), url: g => groupUrl(groupPayload(g)), importGroup: r => importGroup(r),
       overall: () => overall(), sheet: id => sheet(id), go(step) { state.step = step; render(); },
       play(id, sets) { const m = state.tournament.matches.find(x => x.id === id); m.sets = sets; return advance(); },
       canContinue: () => canContinue(),

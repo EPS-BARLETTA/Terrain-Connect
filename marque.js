@@ -83,6 +83,14 @@
     });
     $('#reopen')?.addEventListener('click', () => { s.done = false; keep(); draw(); });
     Fiche.wire(root, KEY, () => { s = blank(); draw(); });
+    CarnetEleve.wire(root, () => ({title: 'Terrain ' + match.tr, text: carnetText()}));
+  }
+  // Texte pour le carnet personnel de l'élève : le score, et qui a marqué en sport collectif.
+  function carnetText() {
+    const L = ['🏆 TERRAINCONNECT · Fiche de marque', CarnetEleve.today(), `Terrain ${match.tr} · rotation ${match.ro}`, '', `${match.a.n}  ${CarnetEleve.sets(s.sets)}  ${match.b.n}`];
+    if (relay) relay.forEach((r, i) => s.rl?.[i] && L.push(`• ${r.l} : ${s.rl[i][0]}–${s.rl[i][1]}`));
+    [[match.a, s.pa], [match.b, s.pb]].forEach(([t, pts]) => { const who = Object.entries(pts || {}).filter(([, n]) => n > 0).map(([i, n]) => `${t.j?.[i] || '?'} ${n}`); if (who.length) L.push(`Points ${t.n} : ${who.join(', ')}`); });
+    return L.join('\n');
   }
   function result() {
     const payload = 'TC1.' + b64(JSON.stringify({k: match.k, m: match.m, s: s.sets, pa: s.pa, pb: s.pb, ...(relay ? {rl: relay.map((_, i) => s.rl?.[i] || null).map(x => x || [null, null])} : {})}));
@@ -91,7 +99,7 @@
       <h2>Montre ce code au prof</h2>
       <div class="qr">${q.createSvgTag({cellSize: 8, margin: 3, scalable: true})}</div>
       <p class="center"><b>${esc(match.a.n)}</b> ${s.sets.map(y => `${y[0]}–${y[1]}`).join(' · ')} <b>${esc(match.b.n)}</b></p>
-      <div class="actions">${Fiche.button()}</div>
+      <div class="actions">${CarnetEleve.button()}${Fiche.button()}</div>
     </section>`;
   }
   draw();

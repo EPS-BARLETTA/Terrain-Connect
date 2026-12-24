@@ -9,7 +9,7 @@ try:
  with sync_playwright() as pw:
   b=pw.chromium.launch(executable_path=os.getenv('CHROME_BIN','/usr/bin/google-chrome'),args=['--no-sandbox'])
   for vn,vp in (('ipad',{'width':1180,'height':860}),('phone',{'width':390,'height':844})):
-   c=b.new_context(viewport=vp,locale='fr-FR'); p=c.new_page(); errs=[]; p.on('pageerror',lambda e:errs.append(str(e))); p.on('dialog',lambda d:d.accept())
+   c=b.new_context(viewport=vp,locale='fr-FR',accept_downloads=True); p=c.new_page(); errs=[]; p.on('pageerror',lambda e:errs.append(str(e))); p.on('dialog',lambda d:d.accept())
    p.goto('http://127.0.0.1:8135/'); p.locator('[data-sport=collectif]').click(); p.fill('#manual','\n'.join(N)); p.click('#manualUse')
    for _ in range(2): p.locator('[data-name=teamSize] button[data-d="-1"]').click()   # 3 par équipe → 4 équipes
    p.locator('[data-name=courts] button[data-d="-1"]').click()                       # 1 terrain → 2 équipes au repos
@@ -35,6 +35,13 @@ try:
    s.locator('#obsNext').click(); s.locator('[data-who="1"]').click(); s.locator('[data-star="2"]').click(); s.fill('#obsText','Mieux défendre')
    s.screenshot(path=f'{SH}/{vn}-obs-auto-eleve.png',full_page=True)
    s.locator('#obsDone').click(); s.wait_for_timeout(200); s.locator('#result .qr').screenshot(path=f'{SH}/obsqr.png'); s.screenshot(path=f'{SH}/{vn}-obs-auto-qr.png',full_page=True)
+   # carnet personnel de l'élève : copie + ouverture du carnet, ou fichier à importer
+   s.click('#ceOpen'); s.wait_for_timeout(150); assert s.locator('#ceDialog[open] .choice').count()==3
+   ctxt=s.text_content('#ceDialog pre'); assert 'TERRAINCONNECT' in ctxt and 'Auto-analyse' in ctxt and '•' in ctxt, ctxt
+   with s.expect_download() as dl: s.click('[data-ce=file]')
+   assert dl.value.suggested_filename.startswith('TerrainConnect_') and dl.value.suggested_filename.endswith('.json')
+   import json as _j; dl.value.save_as('/tmp/ce.json'); _f=_j.load(open('/tmp/ce.json')); assert set(_f)=={'html','text'} and _f['text']==ctxt
+   s.screenshot(path=f'{SH}/{vn}-carnet-obs.png')
    s.reload(); s.wait_for_timeout(200); assert s.locator('#result .qr').count()==1   # la fiche est gardée tant qu'on ne la vide pas
    nk=s.evaluate("Object.keys(localStorage).filter(k=>k.startsWith('terrain-connect-obs-')).length")
    s.click('#ficheReset'); s.wait_for_timeout(150); assert '✓ Fiche transmise' in s.inner_text('body') and s.evaluate("Object.keys(localStorage).filter(k=>k.startsWith('terrain-connect-obs-')).length")==nk-1, ('reset obs', nk, s.inner_text('body')[:200], s.evaluate('Object.keys(localStorage)'))

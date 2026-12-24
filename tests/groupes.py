@@ -11,7 +11,7 @@ try:
  with sync_playwright() as pw:
   b=pw.chromium.launch(executable_path=os.getenv('CHROME_BIN','/usr/bin/google-chrome'),args=['--no-sandbox'])
   for vn,vp in (('ipad',{'width':1180,'height':860}),('phone',{'width':390,'height':844})):
-   c=b.new_context(viewport=vp,locale='fr-FR'); p=c.new_page(); errs=[]; p.on('pageerror',lambda e:errs.append(str(e))); p.on('dialog',lambda d:d.accept())
+   c=b.new_context(viewport=vp,locale='fr-FR',accept_downloads=True); p=c.new_page(); errs=[]; p.on('pageerror',lambda e:errs.append(str(e))); p.on('dialog',lambda d:d.accept())
    p.add_init_script("window.print=()=>{window.__printed=(window.__printed||0)+1}")
    p.goto('http://127.0.0.1:8139/'); p.locator('[data-sport=raquette]').click(); p.fill('#manual','\n'.join(N)); p.click('#manualUse')
    p.locator('[data-name=courts] button[data-d="-1"]').click()   # 3 terrains
@@ -34,6 +34,13 @@ try:
    s.click('#gmDone'); s.wait_for_timeout(200); s.locator('#result .qr').screenshot(path=f'{SH}/gqr.png'); s.screenshot(path=f'{SH}/{vn}-groupe-qr.png',full_page=True)
    png='data:image/png;base64,'+base64.b64encode(open(f'{SH}/gqr.png','rb').read()).decode()
    txt=p.evaluate(DECODE,png); assert txt and txt.startswith('TC1G.'), txt
+   # carnet personnel de l'élève : copie + ouverture du carnet, ou fichier à importer
+   s.click('#ceOpen'); s.wait_for_timeout(150); assert s.locator('#ceDialog[open] .choice').count()==3
+   ctxt=s.text_content('#ceDialog pre'); assert 'TERRAINCONNECT' in ctxt and '11–4' in ctxt and '(match ajouté)' in ctxt, ctxt
+   with s.expect_download() as dl: s.click('[data-ce=file]')
+   assert dl.value.suggested_filename.startswith('TerrainConnect_') and dl.value.suggested_filename.endswith('.json')
+   import json as _j; dl.value.save_as('/tmp/ce.json'); _f=_j.load(open('/tmp/ce.json')); assert set(_f)=={'html','text'} and _f['text']==ctxt
+   s.screenshot(path=f'{SH}/{vn}-carnet-groupe.png')
    s.reload(); s.wait_for_timeout(200); assert s.locator('#result .qr').count()==1   # la fiche est gardée tant qu'on ne la vide pas
    s.click('#ficheReset'); s.wait_for_timeout(150); assert '✓ Fiche transmise' in s.inner_text('body') and not s.evaluate("Object.keys(localStorage).some(k=>k.startsWith('terrain-connect-groupe-'))"), 'reset groupe'
    s.screenshot(path=f'{SH}/{vn}-fiche-transmise-groupe.png'); s.click('#ficheAgain'); s.wait_for_timeout(150); assert s.locator('#result .qr').count()==0 and s.locator('.gm').count()==3 and s.locator('.gm[data-new="1"]').count()==0 and s.locator('.gm input').first.input_value()=='', 'nouvelle fiche groupe'

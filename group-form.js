@@ -86,5 +86,19 @@
     list.forEach(m => { if (p.rl && m.rl === undefined && m.rlx === undefined && p.matches.find(x => x.id === m.id)?.rlx) m.rlx = p.matches.find(x => x.id === m.id).rlx; });
     draw();
   }
-  window.GroupForm = {render};
+  // QR allégé (gf: 2) : équipes et matchs en tableaux, couleur du texte recalculée, noms courts.
+  // Les anciens QR (gf: 1) restent lisibles.
+  const ink = hex => { const v = parseInt(String(hex).replace('#', '').padEnd(6, '0').slice(0, 6), 16), r = v >> 16 & 255, g = v >> 8 & 255, b = v & 255; return (r * 299 + g * 587 + b * 114) / 1000 > 150 ? '#13202c' : '#ffffff'; };
+  function expand(p) {
+    if (!p || p.gf !== 2) return p;
+    return {gf: 1, k: p.k, g: p.g, title: p.ti, sp: p.sp, w: p.w, pt: p.pt, ...(p.rl ? {rl: p.rl.map(x => ({to: x[0], l: x[1]}))} : {}), add: !!p.ad,
+      teams: p.T.map(x => ({n: x[0], c: '#' + x[1], f: ink(x[1]), j: x[2] || [x[0]]})),
+      matches: p.M.map(x => ({id: typeof x[0] === 'number' ? 'm' + x[0] : x[0], a: x[1], b: x[2], tr: x[3], ro: x[4], ...(x[5] ? {rlx: x[5]} : {})}))};
+  }
+  function compact(p) {
+    return {gf: 2, k: p.k, g: p.g, ti: p.title, sp: p.sp, w: p.w, pt: p.pt, ...(p.rl ? {rl: p.rl.map(x => [x.to, x.l])} : {}), ad: p.add ? 1 : 0,
+      T: p.teams.map(x => { const solo = x.j.length === 1 && x.j[0] === x.n; return solo ? [x.n, x.c.replace('#', '')] : [x.n, x.c.replace('#', ''), x.j]; }),
+      M: p.matches.map(m => { const id = /^m\d+$/.test(m.id) ? +m.id.slice(1) : m.id, row = [id, m.a, m.b, m.tr, m.ro]; if (m.rlx) row.push(m.rlx); return row; })};
+  }
+  window.GroupForm = {render, expand, compact};
 })();
