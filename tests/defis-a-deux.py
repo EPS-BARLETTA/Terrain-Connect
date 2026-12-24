@@ -46,6 +46,17 @@ try:
       tile('Inès Petit').click(); p.click('.coop-sheet [data-lv="3"]'); p.wait_for_timeout(100)    # Léa + Inès → N3 (4 pts)
       tile('Tom Durand').click(); tile('Lina Leroy').click(); p.click('.coop-sheet [data-lv="0"]'); p.wait_for_timeout(100)   # aucun niveau
       tile('Sami Moreau').click(); tile('Zoé Simon').click(); p.click('.coop-sheet [data-lv="1"]'); p.wait_for_timeout(100)
+      # conseillés : d'abord ceux qui viennent de donner leur résultat (Sami et Zoé), puis ceux qui n'ont pas joué
+      tile('Hugo Laurent').click(); sg = [x.split('\n')[1] if '\n' in x else x for x in p.locator('.coop-tile.is-sugg').all_inner_texts()]
+      assert any('Hugo' not in x and ('Sami' in x or 'Zoé' in x) for x in sg), sg
+      tile('Hugo Laurent').click()
+      # écran « Défis du jour » pour les élèves : les critères en grand
+      p.click('.coop-more summary'); p.click('#coopShow'); p.wait_for_timeout(120)
+      assert 'Top spin' in p.inner_text('.coop-defis') and 'change' in p.inner_text('.defi-rule')
+      p.screenshot(path=f'{SH}/{vn}-defis-du-jour.png')
+      p.add_init_script("window.print=()=>{}"); p.evaluate("window.print=()=>{window.__pr=1}"); p.click('#defisPrint'); p.wait_for_timeout(250)
+      assert p.evaluate('window.__pr') == 1 and p.locator('#print .print-defis').count() >= 1
+      p.click('#defisBack'); p.wait_for_timeout(100); assert p.locator('.coop-tile').count() == 8
       # erreur de saisie : annuler le dernier
       tile('Hugo Laurent').click(); tile('Tom Durand').click(); p.click('.coop-sheet [data-lv="3"]'); p.wait_for_timeout(100)
       p.click('#coopUndo'); p.wait_for_timeout(100)
@@ -53,11 +64,15 @@ try:
       p.screenshot(path=f'{SH}/{vn}-defis-apres.png')
       p.click('#coopFull'); p.wait_for_timeout(80); assert p.locator('#steps').is_visible()
       # classement : Léa 2+4 = 6 pts, 2 partenaires
-      p.click('#coopRank'); p.wait_for_timeout(150)
+      p.click('.coop-more summary'); p.click('#coopRank'); p.wait_for_timeout(150)
       first = p.locator('.coop-rank tbody tr').first.inner_text(); assert 'Léa Martin' in first and '6' in first, first
       assert p.locator('.coop-dist b').all_inner_texts() == ['1', '1', '1', '1']
       p.locator('.coop-rank').screenshot(path=f'{SH}/{vn}-defis-classement.png')
-      p.click('#coopBig'); p.wait_for_timeout(80); assert p.locator('.coop-rank.is-big').count() == 1; p.click('#fsPlus'); p.click('#coopBig'); p.wait_for_timeout(80)
+      p.click('#coopBig'); p.wait_for_timeout(80); assert p.locator('.coop-rank.is-big').count() == 1
+      big = p.inner_text('.coop-rank'); assert 'ordre alphabétique' in big and 'score' not in p.inner_text('.coop-rank thead').lower()   # écran de classe sans rang par défaut
+      p.locator('.coop-rank').screenshot(path=f'{SH}/{vn}-ecran-classe-sans-rang.png')
+      p.click('#rankToggle'); p.wait_for_timeout(80); assert 'score' in p.inner_text('.coop-rank thead').lower()
+      p.click('#rankToggle'); p.click('#fsPlus'); p.click('#coopBig'); p.wait_for_timeout(80)
       with p.expect_download() as dl: p.click('#coopCsv')
       rows = list(csv.reader(io.StringIO(open(dl.value.path(), encoding='utf-8-sig').read()), delimiter=';')); assert rows[1][1] == 'Léa Martin' and rows[1][-1] == '6', rows[:2]
       # score « meilleur défi »
@@ -94,7 +109,7 @@ try:
       rows = list(csv.reader(io.StringIO(open(dl.value.path(), encoding='utf-8-sig').read()), delimiter=';')); assert rows[0][1] == 'Niveau (1 à 4)' and any(r[0] == 'Léa Martin' and r[1] == '3' for r in rows), rows[:3]
       # depuis l'écran de saisie en plein écran : passer au tournoi sans revenir au carnet
       p.evaluate("document.querySelector('[data-step=matchs]').click()"); p.wait_for_timeout(100); p.click('#coopFull'); p.wait_for_timeout(80)
-      assert not p.locator('#steps').is_visible(); p.click('[data-totour]'); p.wait_for_timeout(150)
+      assert not p.locator('#steps').is_visible(); p.click('.coop-more summary'); p.click('[data-totour]'); p.wait_for_timeout(150)
       assert p.locator('#steps').is_visible() and p.locator('#toTeams').count() == 1 and p.evaluate('TerrainConnect.state.settings.session') == 'tournoi'
       assert p.evaluate('TerrainConnect.state.coop.entries.length') == 5   # les défis du jour restent
       p.click('[data-name=session] [data-value=coop]'); p.wait_for_timeout(100)
