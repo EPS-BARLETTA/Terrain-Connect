@@ -19,8 +19,8 @@ try:
     p.locator('[data-name=courts] button[data-d="-1"]').click()   # 3 terrains
     p.click('#toTeams'); p.locator('[data-name=poolSize] button[data-d="-1"]').click(); p.click('#build'); p.wait_for_timeout(200)
     # --- un iPad par terrain
-    assert p.locator('[data-gby]').count() == 2
-    p.click('[data-gby=terrain]'); p.wait_for_timeout(150)
+    assert p.locator('.gby button').count() == 2
+    p.click('.gby [data-value=terrain]'); p.wait_for_timeout(150)
     G = p.evaluate('TerrainConnect.test.groups().map(g=>[g.gid,g.matches.length,g.add])')
     courts = sorted(set(p.evaluate('TerrainConnect.state.tournament.matches.map(m=>m.court)')))
     assert [g[0] for g in G] == [f'C{c}@1' for c in courts] and sum(g[1] for g in G) == 9 and not any(g[2] for g in G), G
@@ -58,7 +58,7 @@ try:
     answers.append('oui'); r = imp(code('bbb222', 5)); assert 'reçu' in r, r
     assert p.evaluate(f"TerrainConnect.state.tournament.matches.find(m=>m.id==='{ids[0]}').sets") == [[11, 5]]
     # retour à une fiche par poule
-    p.click('[data-gby=poule]'); p.wait_for_timeout(150)
+    p.click('.gby [data-value=poule]'); p.wait_for_timeout(150)
     assert all(g['gid'].startswith('Poule') for g in p.evaluate('TerrainConnect.test.groups()'))
     assert not errs, errs
     print('ipad-terrain OK')
