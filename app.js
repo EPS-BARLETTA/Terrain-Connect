@@ -83,12 +83,30 @@
   const embedded = !!(window.Carnet && Carnet.embedded);
 
   // ---------- Enregistrement ----------
+  // Historique compact à l'enregistrement : un match = [équipe A, équipe B, score, points perso, forfait] (indices dans h.teams).
+  // En mémoire, il est déplié comme avant. Environ 2 fois moins de place : le carnet garde 500 ko par appli.
+  function packHistory(list) {
+    return (list || []).map(h => {
+      if (!h.matches?.length || !h.teams?.length || !h.teams.every(x => x.id)) return h;
+      const at = h.teams.map(x => x.name), z = [];
+      for (const m of h.matches) { const i = at.indexOf(m.an), j = at.indexOf(m.bn); if (i < 0 || j < 0 || h.teams[i].id !== m.ta || h.teams[j].id !== m.tb) return h; z.push([i, j, m.s, m.p && Object.keys(m.p).length ? m.p : 0, ...(m.ff ? [m.ff] : [])]); }
+      const {matches, ...rest} = h; return {...rest, mz: z};
+    });
+  }
+  function unpackHistory(list) {
+    return (list || []).map(h => {
+      if (!Array.isArray(h.mz)) return h;
+      const {mz, ...rest} = h, T = h.teams || [];
+      return {...rest, matches: mz.filter(x => T[x[0]] && T[x[1]]).map(([i, j, s, pp, ff]) => ({a: T[i].ids, b: T[j].ids, an: T[i].name, bn: T[j].name, ta: T[i].id, tb: T[j].id, s, p: pp || {}, ...(ff ? {ff} : {})}))};
+    });
+  }
+  const packed = (st = state) => ({...st, history: packHistory(st.history)});
   let saveTimer = 0;
   function save() {
     recordHistory();
     if (!embedded) {
       // Ouverte seule : tout est gardé sur l'appareil tout de suite.
-      try { localStorage.setItem(KEY, JSON.stringify(state)); } catch { toast('Enregistrement impossible sur cet appareil.'); }
+      try { localStorage.setItem(KEY, JSON.stringify(packed())); } catch { toast('Enregistrement impossible sur cet appareil. Fais une sauvegarde dans « Suivi ».'); }
       return;
     }
     clearTimeout(saveTimer);
@@ -98,18 +116,20 @@
     clearTimeout(saveTimer); saveTimer = 0;
     if (!classe) return;
     // Le carnet garde 500 ko par appli : si c'est trop lourd, la photo « Annuler » reste seulement en mémoire.
-    let data = JSON.stringify(state).length > 400000 ? {...state, undo: undefined} : state;
+    let data = packed();
+    if (JSON.stringify(data).length > 400000) data = {...data, undo: undefined};
     // Encore trop lourd : les phrases des fiches anciennes partent (les niveaux restent).
     if (JSON.stringify(data).length > 450000) data = {...data, history: data.history.map((h, i, all) => i < all.length - 5 && h.obs ? {...h, obs: h.obs.map(o => ({...o, d: {...o.d, t: ''}}))} : h)};
-    Carnet.storage.set({tc: 1, data}).catch(() => toast('Travail non gardé dans le carnet. Réessaie.'));
+    Carnet.storage.set({tc: 1, data}).catch(() => toast(JSON.stringify(data).length > 480000 ? 'Suivi trop lourd pour le carnet : va dans « Suivi » → « Archiver les séances anciennes ».' : 'Travail non gardé dans le carnet. Réessaie.'));
     sendResults();
   }
   addEventListener('pagehide', () => { if (embedded && saveTimer) flushCarnet(); });
-  if (embedded) Carnet.onClose?.(() => { clearTimeout(saveTimer); saveTimer = 0; if (!classe) return; sendResults(); return Carnet.storage.set({tc: 1, data: state}); });
+  if (embedded) Carnet.onClose?.(() => { clearTimeout(saveTimer); saveTimer = 0; if (!classe) return; sendResults(); return Carnet.storage.set({tc: 1, data: packed()}); });
 
   function restore(saved, sameDay) {
     if (!saved || saved.v !== 1) return;
     const keep = fresh();
+    saved = {...saved, history: unpackHistory(saved.history)};
     state = {...keep, ...saved, settings: {...keep.settings, ...saved.settings, roles: {...keep.settings.roles, ...saved.settings?.roles}}};
     if (saved.chosen === undefined) state.chosen = !!(saved.teams?.length || saved.tournament || saved.history?.length);
     if (!sameDay) { Object.assign(state, {teams: [], tournament: null, step: 'reglages'}); delete state.undo; if (state.coop?.date !== state.date) state.coop = null; }
@@ -751,7 +771,7 @@
     all.forEach(r => team(r.id)?.ids.forEach(id => { ranks[id] = `${r.rank}/${all.length}`; }));
     tour.matches.forEach(m => Object.entries(m.roles).forEach(([k, tid]) => team(tid)?.ids.forEach(id => { const kind = k.startsWith('coach') ? 'coach' : k; (roles[id] = roles[id] || {})[kind] = (roles[id][kind] || 0) + 1; })));
     const entry = {id: tour.id, date: tour.date, activity: state.activity, sport: state.settings.sport, format: racket() ? state.settings.format : '',
-      teams: state.teams.map(t => ({name: t.name, bg: t.bg, ids: t.ids})),
+      teams: state.teams.map(t => ({id: t.id, name: t.name, bg: t.bg, ids: t.ids})),
       matches: done.map(m => ({a: team(m.a)?.ids || [], b: team(m.b)?.ids || [], an: team(m.a)?.name, bn: team(m.b)?.name, ta: m.a, tb: m.b, s: m.sets, p: m.players || {}, ...(m.ff ? {ff: m.ff} : {})})), ranks, roles, ...(tour.champ ? {champ: tour.champ} : {})};
     // Les fiches d'observation restent dans le suivi du cycle, avec les intitulés du jour (si les fiches sont personnalisées plus tard).
     if ((tour.obs || []).length) {
@@ -759,7 +779,7 @@
       entry.obs = tour.obs.map(o => ({k: o.kind, ids: o.ids, ...(o.about ? {ab: team(o.about)?.ids || []} : {}), rot: tour.matches.find(x => x.id === o.m)?.slot || 0, d: o.d}));
       entry.tpl = Object.fromEntries(kinds.map(k => { const x = obsTpl(k); return [k, {cr: x.criteria || [], co: x.counters || [], ch: x.choices || [], chl: x.choiceLabel || '', tx: x.text || ''}]; }));
     }
-    state.history = [...others, entry].sort((a, b) => a.date.localeCompare(b.date)).slice(-80);
+    state.history = [...others, entry].sort((a, b) => a.date.localeCompare(b.date));
     // Place limitée : au-delà des 20 dernières séances, on garde les niveaux mais plus les phrases.
     state.history.slice(0, -20).forEach(h => (h.obs || []).forEach(o => { if (o.d?.t) o.d = {...o.d, t: ''}; }));
   }
@@ -2045,7 +2065,7 @@
     const ids = [...new Set(c.entries.flatMap(e => [e.a, e.b]))], firstTh = (c.order || Object.keys(c.th || {}))[0];
     const entry = {id: c.id, date: c.date, activity: state.activity, sport: 'raquette', format: 'coop', teams: ids.map(id => ({name: nameOf(id), bg: '#e8eef4', ids: [id]})), matches: [], ranks, roles: {},
       coop: {th: Object.fromEntries(Object.entries(c.th || {}).map(([id, t]) => [id, {name: t.name, lv: t.levels.map(l => ({n: l.n, c: l.c, p: +l.p || 0}))}])), e: c.entries.map(e => [e.a, e.b, e.l, e.th || firstTh])}};
-    state.history = [...others, entry].sort((a, b) => a.date.localeCompare(b.date)).slice(-80);
+    state.history = [...others, entry].sort((a, b) => a.date.localeCompare(b.date));
   }
   // Partie « défis » du résultat d'un élève dans le carnet (seule, ou ajoutée au tournoi du même jour).
   function coopPart(id) {
@@ -2159,6 +2179,7 @@
     }).sort((a, b) => b.pts - a.pts || b.diff - a.diff) : [];
     main.innerHTML = `
       ${safetyCard()}
+      ${archiveCard()}
       ${bilanCard()}
       ${coopCycleCard()}
       ${teamRows.length ? `<section class="card"><h2>🏆 Classement du cycle</h2><div class="table-wrap"><table class="standings"><thead><tr><th>#</th><th>Équipe</th><th>J</th><th>V</th><th>N</th><th>D</th><th>Diff.</th><th>Pts</th></tr></thead>
@@ -2170,6 +2191,7 @@
     main.querySelectorAll('tr[data-id]').forEach(tr => tr.onclick = () => personDialog(tr.dataset.id));
     $('#bilanCsv')?.addEventListener('click', exportBilan);
     $('#coopCycleCsv')?.addEventListener('click', exportCoopCycle);
+    wireArchive(main);
     wire(main, (name, value) => { if (name === 'bilanKind') { bilanKind = value; render(); } });
     wireSafety(main);
   }
@@ -2179,6 +2201,26 @@
   // Depuis le carnet, tout est gardé dans le carnet. Sinon : écran d'accueil + fichier de sauvegarde.
   const standalone = () => matchMedia?.('(display-mode: standalone)').matches || navigator.standalone === true;
   if (!embedded) navigator.storage?.persist?.().catch(() => {});
+  // Suivi lourd : on propose d'archiver les séances anciennes dans un fichier (rien n'est perdu, c'est toi qui décides).
+  const KEEP_SESSIONS = 12;
+  function archiveCard() {
+    const size = JSON.stringify(packed()).length, dates = [...new Set(state.history.map(h => h.date))].sort();
+    if (size < 300000 || dates.length <= KEEP_SESSIONS) return '';
+    return `<section class="card archive"><h2>📦 Le suivi devient lourd</h2>
+      <p class="hint">${Math.round(size / 1024)} ko sur les 500 ko que le carnet garde pour TerrainConnect. Archive les séances anciennes : elles partent dans un fichier de sauvegarde sur ton iPad (que tu peux restaurer à tout moment), et l’appli garde les ${KEEP_SESSIONS} dernières séances. Les résultats déjà envoyés restent dans les fiches du carnet.</p>
+      <div class="actions tight"><button type="button" class="primary" id="archiveOld">📦 Archiver les séances anciennes</button></div></section>`;
+  }
+  function wireArchive(root) {
+    root.querySelector('#archiveOld')?.addEventListener('click', () => {
+      const dates = [...new Set(state.history.map(h => h.date))].sort(), from = dates[dates.length - KEEP_SESSIONS], old = state.history.filter(h => h.date < from);
+      if (!old.length || !confirm(`Archiver ${plural(old.length, 'séance')} (avant le ${dateFr(from)}) ?\nUn fichier de sauvegarde avec TOUT le suivi est d’abord téléchargé sur ton iPad.`)) return;
+      const blob = new Blob([JSON.stringify({app: 'TerrainConnect', v: 1, saved: new Date().toISOString(), state: packed()})], {type: 'application/json'});
+      const a = Object.assign(document.createElement('a'), {href: URL.createObjectURL(blob), download: `TerrainConnect archive ${(classe?.class?.name || 'classe').replace(/[^\p{L}\p{N} _-]/gu, '')} ${today()}.json`});
+      document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+      state.history = state.history.filter(h => h.date >= from); save(); render();
+      toast(`${plural(old.length, 'séance')} archivée${old.length > 1 ? 's' : ''} dans le fichier téléchargé`);
+    });
+  }
   function safetyCard(short) {
     if (embedded) return '';
     if (short) return standalone() || !(state.history.length || state.tournament) ? '' : '<p class="warn safety-line">⚠️ Ouverte hors du carnet : pense à sauvegarder dans « Suivi » (Safari peut effacer après 7 jours sans visite).</p>';
@@ -2189,7 +2231,7 @@
   }
   function wireSafety(root) {
     root.querySelector('#backupSave')?.addEventListener('click', () => {
-      const blob = new Blob([JSON.stringify({app: 'TerrainConnect', v: 1, saved: new Date().toISOString(), state})], {type: 'application/json'});
+      const blob = new Blob([JSON.stringify({app: 'TerrainConnect', v: 1, saved: new Date().toISOString(), state: packed()})], {type: 'application/json'});
       const a = Object.assign(document.createElement('a'), {href: URL.createObjectURL(blob), download: `TerrainConnect sauvegarde ${today()}.json`});
       document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
       toast('Sauvegarde téléchargée');
@@ -2201,7 +2243,7 @@
       try { data = JSON.parse(await file.files[0].text()); } catch {}
       file.value = '';
       if (data?.app !== 'TerrainConnect' || data.state?.v !== 1) return toast('Ce fichier n’est pas une sauvegarde TerrainConnect.');
-      restoreBackup(data.state);
+      restoreBackup({...data.state, history: unpackHistory(data.state.history)});
     });
   }
   // Rien n'est effacé : les séances des deux côtés sont gardées ; le tournoi en cours n'est remplacé qu'avec ton accord.
