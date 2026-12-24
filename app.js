@@ -112,7 +112,7 @@
     const keep = fresh();
     state = {...keep, ...saved, settings: {...keep.settings, ...saved.settings, roles: {...keep.settings.roles, ...saved.settings?.roles}}};
     if (saved.chosen === undefined) state.chosen = !!(saved.teams?.length || saved.tournament || saved.history?.length);
-    if (!sameDay) { Object.assign(state, {teams: [], tournament: null, step: 'reglages'}); delete state.undo; }
+    if (!sameDay) { Object.assign(state, {teams: [], tournament: null, step: 'reglages'}); delete state.undo; if (state.coop?.date !== state.date) state.coop = null; }
   }
 
   // ---------- Joueurs ----------
@@ -697,6 +697,7 @@
   // ---------- Envoi au carnet ----------
   let sentAt = '';
   function sendResults() {
+    if (embedded && classe && coopOn()) { if (sendCoop()) sentAt = new Date().toLocaleTimeString('fr-FR', {hour: '2-digit', minute: '2-digit'}); return; }
     if (!embedded || !classe || !state.tournament) return;
     let n = 0;
     for (const p of players()) {
@@ -731,6 +732,7 @@
 
   // ---------- Historique (suivi sur plusieurs séances) ----------
   function recordHistory() {
+    coopHistory();
     const tour = state.tournament;
     if (!tour) return;
     const done = tour.matches.filter(played);
@@ -758,7 +760,12 @@
   const main = $('#main');
   function go(step) { state.step = step; render(); window.scrollTo({top: 0}); save(); }
   function render() {
-    const has = {reglages: true, equipes: state.chosen && players().length >= 2, matchs: !!state.tournament, classement: !!state.tournament, fiches: !!state.tournament, suivi: state.history.length > 0};
+    const co = coopOn(), on = co ? !!coopToday() : !!state.tournament;
+    const has = {reglages: true, equipes: !co && state.chosen && players().length >= 2, matchs: on, classement: on, fiches: on, suivi: state.history.length > 0};
+    // En défis à deux, les étapes s'appellent autrement.
+    const label = {matchs: co ? 'Défis' : 'Matchs', classement: 'Classement'};
+    document.querySelectorAll('#steps button[data-step=matchs]').forEach(b => { b.lastChild.textContent = ' ' + label.matchs; });
+    if (!co && coopFull) coopFullscreen(false);
     if (!has[state.step]) state.step = 'reglages';
     document.body.classList.toggle('mode-raquette', state.chosen && racket());
     document.body.classList.toggle('mode-collectif', state.chosen && !racket());
@@ -766,7 +773,7 @@
     $('#mode').textContent = state.chosen ? (racket() ? '🏸 Raquette' : '⚽ Sports co') : '';
     $('#mode').hidden = !state.chosen;
     $('#context').textContent = classe ? `${classe.class?.name || 'Classe'} · ${dateFr(state.date)}${state.activity ? ' · ' + state.activity : ''} · ${plural(players().length, 'présent')}` : 'Équipes, tournois et fiches de match';
-    ({reglages: renderSettings, equipes: renderTeams, matchs: renderMatches, classement: renderStandings, fiches: renderSheets, suivi: renderFollow})[state.step]();
+    ({reglages: renderSettings, equipes: renderTeams, matchs: co ? renderCoop : renderMatches, classement: co ? renderCoopRank : renderStandings, fiches: renderSheets, suivi: renderFollow})[state.step]();
   }
   document.querySelectorAll('#steps button').forEach(b => b.onclick = () => go(b.dataset.step));
 
@@ -819,16 +826,17 @@
       <section class="card">
         <h2>${racket() ? '🏸 Mode raquette' : '⚽ Mode sports collectifs'}</h2>
         <button type="button" class="ghost switch-mode" id="switchMode">Passer en ${racket() ? '⚽ sports collectifs' : '🏸 raquette'}</button>
-        ${racket() ? `
+        ${racket() ? `<h3>Type de séance</h3>${seg('session', s.session || 'tournoi', [['tournoi', '🏆 Tournoi', 'matchs, poules, classement'], ['coop', '🤝 Défis à deux', 'coopération, on change de partenaire']])}` : ''}
+        ${coopOn() ? '' : racket() ? `
           <h3>Format</h3>${seg('format', s.format, [['simple', 'Simple', '1 contre 1'], ['double', 'Double', '2 contre 2'], ['ronde', 'Ronde italienne', 'équipes de 2, score cumulé en relais']])}
           ${s.format === 'ronde' ? `<p class="explain">Rencontre entre deux équipes de 2 (ou 3) : les J2 jouent un simple, les J1 continuent le score, puis le double termine. Le score est cumulé, l’équipe qui atteint le total gagne la rencontre. J1 = le plus fort de l’équipe ; à trois, un joueur souffle à chaque rencontre et arbitre.</p>
           <h3>Le relais</h3>${seg('relayPreset', s.relayPreset || 'unss', Object.entries(RELAYS).map(([k, [label, segs]]) => [k, label, segs.map(x => x[0] === 'd' ? 'double' : 'simple J' + x[1]).join(' → ')]))}`
           : `<h3>Un match se joue</h3>${seg('setsToWin', s.setsToWin, [[0, 'Au temps', 'le score à la fin du temps (3 à 5 min)'], [1, '1 set'], [-2, '2 sets joués', 'les deux sets se jouent (bac)'], [2, '2 sets gagnants']])}
           <h3>Points par set</h3>${seg('points', s.points, [[7, '7'], [11, '11'], [15, '15'], [21, '21']])}`}`
         : `<h3>Joueurs par équipe</h3>${stepper('teamSize', s.teamSize, 2, 12)}`}
-        <p class="preview">${n ? `${plural(n, 'présent')} → <b>${solo() ? plural(n, 'joueur') : plural(plan.count, 'équipe')}</b>${solo() ? '' : ' de ' + [...new Set(plan.sizes)].sort((a, b) => b - a).join(' ou ')}` : 'Aucun joueur pour l’instant.'}</p>
+        ${coopOn() ? `<p class="preview">${plural(n, 'présent')}</p>` : `<p class="preview">${n ? `${plural(n, 'présent')} → <b>${solo() ? plural(n, 'joueur') : plural(plan.count, 'équipe')}</b>${solo() ? '' : ' de ' + [...new Set(plan.sizes)].sort((a, b) => b - a).join(' ou ')}` : 'Aucun joueur pour l’instant.'}</p>`}
       </section>
-      <section class="card">
+      ${coopOn() ? coopSettingsHTML() : `<section class="card">
         <h2>Les terrains</h2>
         <p class="hint">${racket() ? 'Un demi-terrain de badminton ou une table compte comme un terrain.' : 'Un terrain réduit ou une moitié de terrain compte comme un terrain.'}</p>
         ${stepper('courts', s.courts, 1, 12)}
@@ -860,11 +868,14 @@
         <p class="hint">Points gagnés au classement pour chaque match. Un match joué rapporte toujours plus qu’un forfait.</p>
         <div class="bareme">${[['V', 'Victoire'], ...(racket() && s.setsToWin > 0 ? [] : [['N', 'Nul']]), ['D', 'Défaite'], ['F', 'Forfait']].map(([k, label]) => `<div><h3>${label}</h3>${stepper('bareme.' + k, POINTS[s.sport][k], 0, 10)}</div>`).join('')}</div>
       </section>
-      <div class="actions"><button type="button" class="primary big" id="toTeams" ${n < 2 ? 'disabled' : ''}>${state.teams.length ? 'Voir les équipes →' : (solo() ? 'Préparer les poules →' : 'Former les équipes →')}</button></div>`;
+      <div class="actions"><button type="button" class="primary big" id="toTeams" ${n < 2 ? 'disabled' : ''}>${state.teams.length ? 'Voir les équipes →' : (solo() ? 'Préparer les poules →' : 'Former les équipes →')}</button></div>`}`;
     wire(main, (name, value) => {
       const shape = () => JSON.stringify([s.sport, s.format, s.teamSize, s.mode]), before = shape(), old = s[name];
       if (name.startsWith('bareme.')) { s.bareme = {...POINTS[s.sport], ...s.bareme, [name.slice(7)]: +value}; save(); return render(); }
-      setPath(s, name, ['courts', 'teamSize', 'minutes', 'setsToWin', 'points'].includes(name) ? +value : value);
+      if (name === 'session' && value === 'coop') coopCfg();
+      if (name === 'coop.act') { coopCfg().act = value; coopCfg().levels = COOP_PRESETS[value][1].map(([nn, cc, pp]) => ({n: nn, c: cc, p: pp})); save(); return render(); }
+      if (name.startsWith('coop.')) coopCfg();
+      setPath(s, name, ['courts', 'teamSize', 'minutes', 'setsToWin', 'points', 'coop.nBest'].includes(name) ? +value : value);
       if (shape() !== before && state.teams.length) {
         // Les équipes changent : un tournoi commencé reste dans le suivi et dans les fiches.
         if (state.tournament?.matches.some(played) && !confirm('Changer ce réglage prépare de nouvelles équipes. Le tournoi en cours reste dans le suivi. Continuer ?')) { s[name] = old; return render(); }
@@ -878,7 +889,8 @@
     $('#switchMode').onclick = () => { if (switchSport(racket() ? 'collectif' : 'raquette')) { save(); render(); } };
     $('#fitCourts')?.addEventListener('click', () => { s.teamSize = Math.ceil(n / (2 * s.courts)); state.teams = []; state.tournament = null; save(); render(); });
     $('#manualUse')?.addEventListener('click', () => { useManual($('#manual').value); state.teams = []; state.tournament = null; save(); render(); toast(plural(players().length, 'joueur') + ' prêt' + (players().length > 1 ? 's' : '')); });
-    $('#toTeams').onclick = () => { if (!state.teams.length || teamsStale()) buildTeams(); go('equipes'); };
+    $('#toTeams')?.addEventListener('click', () => { if (!state.teams.length || teamsStale()) buildTeams(); go('equipes'); });
+    if (coopOn()) wireCoopSettings();
   }
   // Les équipes ne correspondent plus aux présents (appel modifié depuis).
   const teamsStale = () => { const ids = new Set(players().map(p => p.id)), inTeams = state.teams.flatMap(t => t.ids); return inTeams.length !== ids.size || inTeams.some(id => !ids.has(id)); };
@@ -1510,9 +1522,9 @@
     const list = players().slice().sort((a, b) => a.name.localeCompare(b.name, 'fr'));
     main.innerHTML = `<section class="card">
       <div class="row-head"><h2>Fiches élèves</h2>${embedded ? `<small class="sent">${sentAt ? '✓ Envoyées au carnet à ' + sentAt : 'Envoi automatique au carnet'}</small>` : ''}</div>
-      <p class="hint">Le résultat de l’équipe devient le résultat de chaque élève, avec ses rôles${state.settings.scoring === 'eleves' ? ' et ses points marqués' : ''}.</p>
-      ${obsKinds().length ? obsRecap(list) : ''}
-      <div class="people">${list.map(p => { const f = sheet(p.id), r = f?.row; return `<button type="button" class="person" data-id="${p.id}" style="--bg:${f?.t.bg || '#ccc'}">
+      <p class="hint">${coopOn() ? 'Chaque défi réussi compte pour les deux partenaires : niveau, partenaires différents et score vont dans la fiche de chaque élève.' : `Le résultat de l’équipe devient le résultat de chaque élève, avec ses rôles${state.settings.scoring === 'eleves' ? ' et ses points marqués' : ''}.`}</p>
+      ${obsKinds().length && state.tournament && !coopOn() ? obsRecap(list) : ''}
+      <div class="people">${list.map(p => { const f = coopOn() ? null : sheet(p.id), r = f?.row, cs = coopOn() ? coopStats()[p.id] : null; if (cs) return `<button type="button" class="person" data-id="${p.id}" style="--bg:${LVL_COLORS[cs.best]}">${face(p.id, 'big')}<b>${esc(p.name)}</b><small>${cs.d ? `${plural(cs.d, 'défi')} · N${cs.best} · ${plural(cs.np, 'partenaire')}` : 'Pas encore de défi'}</small></button>`; return `<button type="button" class="person" data-id="${p.id}" style="--bg:${f?.t.bg || '#ccc'}">
         ${face(p.id, 'big')}<b>${esc(p.name)}</b><small>${r && r.j ? `${r.v} V · ${racket() ? '' : r.n + ' N · '}${r.d} D` : 'Pas encore joué'}</small></button>`; }).join('')}</div>
     </section>`;
     main.querySelectorAll('.person, .obs-recap tr[data-id]').forEach(b => b.onclick = () => personDialog(b.dataset.id));
@@ -1626,7 +1638,7 @@
     draw();
   }
   function personDialog(id) {
-    const f = sheet(id), r = f?.row, past = state.history.filter(h => h.id !== state.tournament?.id && h.teams.some(t => t.ids.includes(id)));
+    const f = coopOn() ? null : sheet(id), r = f?.row, past = state.history.filter(h => !h.coop && h.id !== state.tournament?.id && h.teams.some(t => t.ids.includes(id)));
     const totals = playerTotals(id);
     openDialog(`<h2 class="with-face">${face(id, 'huge')}${esc(nameOf(id))}</h2>
       ${f ? `<p class="versus">${pill(f.t.id)} ${f.pool ? `${r?.j ? `<span class="pool">${nth(r.rank)} sur ${f.size}</span>` : ''}` : ''}</p>
@@ -1636,12 +1648,13 @@
         ${racket() && r?.pf + r?.pc ? `<div><b>${Math.round(100 * r.pf / (r.pf + r.pc))} %</b><small>points gagnés</small></div>` : ''}${f.scored ? `<div><b>${f.scored}</b><small>pts perso</small></div>` : ''}
       </div>
       <h3>Matchs du jour</h3>
-      ${f.games.length ? `<ul class="games">${f.games.map(g => `<li class="is-${g.o.res}"><span class="res">${{V: 'Gagné', N: 'Nul', D: 'Perdu'}[g.o.res]}</span><span>Rot. ${g.m.slot} · T${g.m.court} · contre <b>${esc(g.other.name)}</b></span><b>${esc(g.score)}</b>${g.relay?.length ? `<small>Mes relais : ${g.relay.map(x => `${x.label} ${x.pf}–${x.pc} (${x.pf - x.pc > 0 ? '+' : ''}${x.pf - x.pc})`).join(' · ')}</small>` : ''}${g.mine ? `<small>${g.mine} pt${g.mine > 1 ? 's' : ''} perso</small>` : ''}</li>`).join('')}</ul>` : '<p class="hint">Aucun match joué pour l’instant.</p>'}
+      ${f.games.length ? `<ul class="games">${f.games.map(g => `<li class="is-${g.o.res}"><span class="res">${{V: 'Gagné', N: 'Nul', D: 'Perdu'}[g.o.res]}</span><span>Rot. ${g.m.slot} · T${g.m.court} · contre <b>${esc(g.other.name)}</b></span><b>${esc(g.score)}</b>${g.relay?.length ? `<small>Mes relais : ${g.relay.map(x => `${x.label} ${x.pf}–${x.pc} (${x.pf - x.pc > 0 ? '+' : ''}${x.pf - x.pc})`).join(' · ')}</small>` : ''}${g.mine ? `<small>${g.mine} pt${g.mine > 1 ? 's' : ''} perso</small>` : ''}</li>`).join('')}</ul>` : coopOn() ? '' : '<p class="hint">Aucun match joué pour l’instant.</p>'}
       ${f.obs?.length ? `<h3>Fiches d’observation</h3>${f.obs.map(o => `<details class="obs-entry"><summary><b>${esc(obsTpl(o.kind).title)}</b> · rot. ${o.m?.slot || '?'}${o.about ? ' · observe ' + esc(team(o.about)?.name || '') : ''}<br><small>${esc(ObsForm.summary(obsTpl(o.kind), o.d))}</small></summary><table class="obs-table">${ObsForm.details(obsTpl(o.kind), o.d).map(([l, v]) => `<tr><td>${esc(l)}</td><td>${esc(v)}</td></tr>`).join('')}</table></details>`).join('')}` : ''}
       ${f.phases.length ? `<h3>Tours précédents</h3><ul class="games">${f.phases.map(ph => `<li><span>Tour ${ph.n} · ${ph.pool}</span><b>${nth(ph.rank)} sur ${ph.size}</b>${ph.move ? `<small>${ph.move === 'up' ? '⬆ monte' : '⬇ descend'}</small>` : ''}</li>`).join('')}</ul>` : ''}
       ${Object.values(f.roles).some(x => x.length) ? `<h3>Rôles</h3><p>${[['arbitre', '🟨 Arbitre'], ['marqueur', '📋 Marqueur'], ['coach', '🗣️ Coach']].filter(([k]) => f.roles[k].length).map(([k, l]) => `${l} : rotation ${f.roles[k].join(', ')}`).join('<br>')}</p>` : ''}` : '<p class="hint">Pas dans une équipe aujourd’hui.</p>'}
       ${past.length ? `<h3>Séances précédentes</h3><ul class="games">${past.slice(-8).reverse().map(h => { const t = playerInEntry(h, id); return `<li><span>${dateFr(h.date)}${h.activity ? ' · ' + esc(h.activity) : ''}</span><b>${t.v} V · ${t.n ? t.n + ' N · ' : ''}${t.d} D</b>${h.ranks[id] ? `<small>${nth(+h.ranks[id].split('/')[0])} sur ${h.ranks[id].split('/')[1]}</small>` : ''}</li>`; }).join('')}</ul>
         <p class="hint">Sur ${plural(totals.sessions, 'séance')} : ${totals.v} V · ${totals.n} N · ${totals.d} D${totals.j ? ` · ${Math.round(100 * totals.v / totals.j)} % de victoires` : ''}</p>` : ''}
+      ${coopLines(id)}
       ${roleLines(id)}
       <div class="actions tight"><button type="button" class="primary" data-close>Fermer</button></div>`);
   }
@@ -1666,6 +1679,209 @@
     const t = {sessions: 0, j: 0, v: 0, n: 0, d: 0, pf: 0, pc: 0, roles: 0};
     state.history.forEach(h => { const x = playerInEntry(h, id); if (!x.j && !h.roles[id]) return; t.sessions++; ['j', 'v', 'n', 'd', 'pf', 'pc'].forEach(k => { t[k] += x[k]; }); t.roles += Object.values(h.roles[id] || {}).reduce((a, b) => a + b, 0); });
     return t;
+  }
+
+  // ================= Défis à deux (raquette, coopératif) =================
+  // Deux élèves relèvent ensemble un défi de niveau 1, 2 ou 3 ; la réussite compte pour les deux.
+  // Après une réussite (ou 3 échecs), chacun change de partenaire : sur la séance, tout le monde joue avec tout le monde.
+  // Tout se note sur l'iPad du prof : un écran plein, on touche deux élèves puis le niveau.
+  const COOP_PRESETS = {
+    badminton: ['🏸 Badminton', [['Échange long', '10 échanges d’affilée en dégagé, volant au-delà de la ligne de service', 1], ['Long et court', '10 échanges en alternant dégagé et amorti', 2], ['Faire bouger', '10 échanges en envoyant le partenaire aux 4 coins du terrain', 3]]],
+    tennisdetable: ['🏓 Tennis de table', [['Coup droit', '10 échanges d’affilée en coup droit', 1], ['Coup droit / revers', '10 échanges en alternant coup droit et revers', 2], ['Faire bouger', '10 échanges en alternant diagonale et ligne droite', 3]]],
+    tennis: ['🎾 Tennis', [['Fond de court', '10 échanges d’affilée, balle au-delà de la ligne de service', 1], ['Coup droit / revers', '10 échanges en alternant coup droit et revers', 2], ['Monter au filet', '10 échanges dont une volée à chaque fois', 3]]],
+    autre: ['✏️ Autre', [['Niveau 1', 'À définir', 1], ['Niveau 2', 'À définir', 2], ['Niveau 3', 'À définir', 3]]],
+  };
+  const LVL_COLORS = ['#9aa5b1', '#2f8f5b', '#2563eb', '#c2410c'];
+  const coopOn = () => state.chosen && racket() && state.settings.session === 'coop';
+  function coopCfg() {
+    const s = state.settings;
+    if (!s.coop || !Array.isArray(s.coop.levels)) s.coop = {act: 'badminton', levels: COOP_PRESETS.badminton[1].map(([n, c, p]) => ({n, c, p})), score: 'somme', nBest: 5, rematch: 'non', ...(s.coop || {}), ...(Array.isArray(s.coop?.levels) ? {} : {levels: COOP_PRESETS[s.coop?.act || 'badminton'][1].map(([n, c, p]) => ({n, c, p}))})};
+    return s.coop;
+  }
+  const coopToday = () => state.coop && state.coop.date === state.date ? state.coop : null;
+  const pairKey = (a, b) => [a, b].sort().join('|');
+  // Points d'un élève : un défi = les points du niveau réussi (0 si aucun).
+  function coopStats(c = coopToday(), cfg = coopCfg()) {
+    const st = {};
+    for (const p of players()) st[p.id] = {id: p.id, d: 0, partners: new Set(), lv: [0, 0, 0, 0], pts: [], best: 0};
+    (c?.entries || []).forEach(e => [e.a, e.b].forEach((id, i) => {
+      const x = st[id] || (st[id] = {id, d: 0, partners: new Set(), lv: [0, 0, 0, 0], pts: [], best: 0});
+      x.d++; x.partners.add(i ? e.a : e.b); x.lv[e.l]++; x.pts.push(e.l ? +cfg.levels[e.l - 1]?.p || 0 : 0); x.best = Math.max(x.best, e.l);
+    }));
+    Object.values(st).forEach(x => {
+      const sorted = [...x.pts].sort((a, b) => b - a);
+      x.score = cfg.score === 'meilleur' ? (sorted[0] || 0) : cfg.score === 'moyenne' ? (x.pts.length ? Math.round(10 * x.pts.reduce((a, b) => a + b, 0) / x.pts.length) / 10 : 0)
+        : cfg.score === 'nmeilleurs' ? sorted.slice(0, cfg.nBest || 5).reduce((a, b) => a + b, 0) : x.pts.reduce((a, b) => a + b, 0);
+      x.np = x.partners.size;
+    });
+    return st;
+  }
+  function coopRanking(st = coopStats()) {
+    const list = Object.values(st).filter(x => person(x.id)).sort((a, b) => b.score - a.score || b.best - a.best || b.np - a.np || nameOf(a.id).localeCompare(nameOf(b.id), 'fr'));
+    list.forEach((x, i) => { x.rank = i && list[i - 1].score === x.score && list[i - 1].best === x.best && list[i - 1].np === x.np ? list[i - 1].rank : i + 1; });
+    return list;
+  }
+  function coopSettingsHTML() {
+    const c = coopCfg();
+    return `<section class="card coop-set">
+        <h2>🤝 Défis à deux</h2>
+        <p class="explain">Deux élèves relèvent ensemble un défi. La réussite compte <b>pour les deux</b> : on gagne en aidant son partenaire. Après une réussite ou 3 échecs, on change de partenaire. Sur la séance, tout le monde joue avec tout le monde, les plus forts aussi. Tu notes tout sur ton iPad : deux élèves, puis le niveau réussi.</p>
+        <h3>Activité</h3>${seg('coop.act', c.act, Object.entries(COOP_PRESETS).map(([k, [l]]) => [k, l]))}
+        <h3>Les 3 niveaux</h3>
+        <div class="coop-levels">${c.levels.map((lv, i) => `<div class="coop-level" style="--lv:${LVL_COLORS[i + 1]}">
+          <b class="coop-badge">${i + 1}</b>
+          <label>Nom<input data-lvl="${i}" data-f="n" value="${esc(lv.n)}" maxlength="30"></label>
+          <label>Critère de réussite<input data-lvl="${i}" data-f="c" value="${esc(lv.c)}" maxlength="120"></label>
+          <div><small>Points</small>${stepper(`coop.levels.${i}.p`, +lv.p || 0, 0, 20)}</div></div>`).join('')}</div>
+        <h3>Déjà ensemble</h3>${seg('coop.rematch', c.rematch, [['non', 'Jamais deux fois', 'le partenaire déjà rencontré est grisé'], ['niveau', 'Une fois de plus', 'pour viser un niveau plus haut'], ['libre', 'Libre']])}
+        <h3>Score final</h3>${seg('coop.score', c.score, [['somme', 'Total', 'tous les défis'], ['meilleur', 'Meilleur défi'], ['moyenne', 'Moyenne'], ['nmeilleurs', 'Les meilleurs', `les ${c.nBest || 5} meilleurs défis`]])}
+        ${c.score === 'nmeilleurs' ? `<div class="row-inline"><small>Nombre de défis comptés</small>${stepper('coop.nBest', c.nBest || 5, 1, 20)}</div>` : ''}
+      </section>
+      <div class="actions"><button type="button" class="primary big" id="coopGo" ${players().length < 2 ? 'disabled' : ''}>${coopToday()?.entries.length ? 'Reprendre les défis →' : 'Lancer les défis →'}</button></div>`;
+  }
+  function wireCoopSettings() {
+    main.querySelectorAll('[data-lvl]').forEach(inp => inp.onchange = () => { coopCfg().levels[+inp.dataset.lvl][inp.dataset.f] = inp.value.trim().slice(0, inp.dataset.f === 'n' ? 30 : 120) || (inp.dataset.f === 'n' ? 'Niveau ' + (+inp.dataset.lvl + 1) : ''); save(); });
+    $('#coopGo')?.addEventListener('click', () => {
+      if (!coopToday()) state.coop = {id: uid(), date: state.date, entries: []};
+      coopPick = []; go('matchs');
+    });
+  }
+  // ---------- Écran de saisie ----------
+  let coopPick = [], coopLast = null, coopFull = false;
+  function coopFullscreen(on) {
+    coopFull = on; document.body.classList.toggle('coop-full', on);
+    try { if (on) (document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen)?.call(document.documentElement)?.catch?.(() => {}); else if (document.fullscreenElement || document.webkitFullscreenElement) (document.exitFullscreen || document.webkitExitFullscreen)?.call(document); } catch {}
+  }
+  function suggestFor(id, st, met) {
+    // Prochains partenaires : pas encore rencontrés, ceux qui ont fait le moins de défis d'abord.
+    return players().map(p => p.id).filter(x => x !== id && !met.has(pairKey(id, x))).sort((a, b) => (st[a]?.d || 0) - (st[b]?.d || 0) || nameOf(a).localeCompare(nameOf(b), 'fr')).slice(0, 3);
+  }
+  function renderCoop() {
+    const c = coopToday(), cfg = coopCfg();
+    if (!c) { state.step = 'reglages'; return renderSettings(); }
+    const st = coopStats(c, cfg), met = new Map();
+    c.entries.forEach(e => { const k = pairKey(e.a, e.b), m = met.get(k) || {n: 0, best: 0}; m.n++; m.best = Math.max(m.best, e.l); met.set(k, m); });
+    const list = players().slice().sort((a, b) => a.name.localeCompare(b.name, 'fr')), [A, B] = coopPick;
+    const blocked = id => { if (!A || id === A) return false; const m = met.get(pairKey(A, id)); if (!m) return false; return cfg.rematch === 'non' || (cfg.rematch === 'niveau' && m.n >= 2); };
+    const sugg = A ? suggestFor(A, st, met) : [];
+    main.innerHTML = `<section class="coop">
+      <header class="coop-bar">
+        <div><h2>🤝 Défis à deux</h2><small>${plural(c.entries.length, 'défi')} · ${plural(list.length, 'élève')}</small></div>
+        <div class="coop-tools"><button type="button" class="ghost" id="coopUndo" ${c.entries.length ? '' : 'disabled'}>↶ Annuler le dernier</button><button type="button" class="ghost" id="coopRank">🏆 Classement</button><button type="button" class="primary" id="coopFull">${coopFull ? '✕ Quitter le plein écran' : '⛶ Plein écran'}</button></div>
+      </header>
+      <p class="coop-help">${!A ? '<b>1.</b> Touche le premier élève' : !B ? `<b>2.</b> Touche le partenaire de <b>${esc(nameOf(A))}</b>${sugg.length ? ` · conseillés : ${sugg.map(x => esc(nameOf(x).split(' ')[0])).join(', ')}` : ''}` : '<b>3.</b> Touche le niveau réussi'}</p>
+      ${coopLast && !A ? `<p class="coop-last">✓ ${esc(nameOf(coopLast.a).split(' ')[0])} + ${esc(nameOf(coopLast.b).split(' ')[0])} → ${coopLast.l ? 'niveau ' + coopLast.l : 'aucun niveau'}. Prochains partenaires : <b>${esc(nameOf(coopLast.a).split(' ')[0])}</b> avec ${suggestFor(coopLast.a, st, met).map(x => esc(nameOf(x).split(' ')[0])).join(', ') || '—'} · <b>${esc(nameOf(coopLast.b).split(' ')[0])}</b> avec ${suggestFor(coopLast.b, st, met).map(x => esc(nameOf(x).split(' ')[0])).join(', ') || '—'}</p>` : ''}
+      <div class="coop-grid">${list.map(p => { const x = st[p.id], m = A && p.id !== A ? met.get(pairKey(A, p.id)) : null;
+        return `<button type="button" class="coop-tile ${p.id === A || p.id === B ? 'is-pick' : ''} ${m ? 'is-met' : ''} ${blocked(p.id) ? 'is-blocked' : ''} ${sugg.includes(p.id) ? 'is-sugg' : ''}" data-coop="${p.id}">
+          ${face(p.id)}<b>${esc(p.name)}</b><small>${plural(x?.np || 0, 'partenaire')}${x?.best ? ` · <span class="coop-best" style="--lv:${LVL_COLORS[x.best]}">N${x.best}</span>` : ''}</small>
+          ${m ? `<em>déjà ensemble${m.best ? ' · N' + m.best : ''}</em>` : ''}
+          <span class="coop-dots">${(x?.lv || []).slice(1).map((n, i) => `<i style="--lv:${LVL_COLORS[i + 1]}"></i>`.repeat(Math.min(n, 6))).join('')}</span></button>`; }).join('')}</div>
+      ${A && B ? `<div class="coop-sheet" role="dialog" aria-label="Niveau réussi">
+        <p class="coop-pair">${face(A)} <b>${esc(nameOf(A))}</b> <span>+</span> ${face(B)} <b>${esc(nameOf(B))}</b></p>
+        <div class="coop-levels-pick">${cfg.levels.map((lv, i) => `<button type="button" data-lv="${i + 1}" style="--lv:${LVL_COLORS[i + 1]}"><b>Niveau ${i + 1} · ${esc(lv.n)}</b><small>${esc(lv.c)}</small><em>${plural(+lv.p || 0, 'point')}</em></button>`).join('')}
+          <button type="button" data-lv="0" class="is-fail"><b>✗ Aucun niveau réussi</b><small>3 échecs : on change quand même de partenaire</small><em>0 point</em></button></div>
+        <div class="actions tight"><button type="button" class="ghost" id="coopCancel">Annuler</button></div></div>` : ''}
+    </section>`;
+    main.querySelectorAll('[data-coop]').forEach(b => b.onclick = () => {
+      const id = b.dataset.coop;
+      if (!A || (A && B)) { coopPick = [id]; return render(); }
+      if (id === A) { coopPick = []; return render(); }
+      if (blocked(id)) { toast(`${nameOf(A).split(' ')[0]} et ${nameOf(id).split(' ')[0]} ont déjà joué ensemble : choisis un nouveau partenaire.`); return; }
+      if (met.get(pairKey(A, id)) && !confirm(`${nameOf(A)} et ${nameOf(id)} ont déjà joué ensemble. Refaire un défi quand même ?`)) return;
+      coopPick = [A, id]; render();
+    });
+    main.querySelectorAll('[data-lv]').forEach(b => b.onclick = () => {
+      const e = {a: A, b: B, l: +b.dataset.lv, at: new Date().toISOString().slice(11, 16)};
+      c.entries.push(e); coopLast = e; coopPick = []; navigator.vibrate?.(20); save(); render();
+    });
+    $('#coopCancel')?.addEventListener('click', () => { coopPick = []; render(); });
+    $('#coopUndo')?.addEventListener('click', () => { const e = c.entries.at(-1); if (!e || !confirm(`Annuler le dernier défi : ${nameOf(e.a)} + ${nameOf(e.b)} (${e.l ? 'niveau ' + e.l : 'aucun niveau'}) ?`)) return; c.entries.pop(); coopLast = null; save(); render(); });
+    $('#coopRank').onclick = () => go('classement');
+    $('#coopFull').onclick = () => { coopFullscreen(!coopFull); render(); };
+  }
+  // ---------- Classement, écran de classe, tableur ----------
+  let coopBig = false, coopFont = 1;
+  function renderCoopRank() {
+    const c = coopToday(), cfg = coopCfg();
+    if (!c) { state.step = 'reglages'; return renderSettings(); }
+    const rank = coopRanking(coopStats(c, cfg)), dist = [0, 1, 2, 3].map(l => c.entries.filter(e => e.l === l).length), total = c.entries.length || 1;
+    const n = players().length, never = [];
+    const met = new Set(c.entries.map(e => pairKey(e.a, e.b)));
+    rank.forEach(x => { if (!x.d) never.push(x.id); });
+    main.innerHTML = `<section class="card coop-rank ${coopBig ? 'is-big' : ''}" style="--fs:${coopFont}">
+      <div class="row-head"><h2>🏆 Défis à deux · classement</h2><div class="tight-buttons">
+        ${coopBig ? '<button type="button" class="ghost" id="fsMinus">A−</button><button type="button" class="ghost" id="fsPlus">A+</button>' : ''}
+        <button type="button" class="ghost" id="coopBig">${coopBig ? '✕ Fermer l’écran de classe' : '📺 Écran de classe'}</button>
+        <button type="button" class="ghost" id="coopCsv">📊 Tableur</button>
+        <button type="button" class="primary" id="coopBack">← Saisie</button></div></div>
+      <p class="hint">Score : ${{somme: 'total des défis', meilleur: 'meilleur défi', moyenne: 'moyenne des défis', nmeilleurs: `les ${cfg.nBest || 5} meilleurs défis`}[cfg.score]}. ${plural(c.entries.length, 'défi')} · ${plural(met.size, 'binôme')} différent${met.size > 1 ? 's' : ''} sur ${n * (n - 1) / 2} possibles.</p>
+      <div class="coop-dist">${['Aucun', 'Niveau 1', 'Niveau 2', 'Niveau 3'].map((l, i) => `<div style="--lv:${LVL_COLORS[i]}"><b>${dist[i]}</b><small>${l}</small><span><i style="width:${Math.round(100 * dist[i] / total)}%"></i></span></div>`).join('')}</div>
+      <div class="table-wrap"><table class="standings"><thead><tr><th>#</th><th>Élève</th><th>Défis</th><th>Partenaires</th><th>Niveaux réussis</th><th>Meilleur</th><th>Score</th></tr></thead>
+      <tbody>${rank.map(x => `<tr data-id="${x.id}" class="clickable"><td><b>${x.rank}</b></td><td>${face(x.id)} <b>${esc(nameOf(x.id))}</b></td><td>${x.d}</td><td>${x.np} / ${n - 1}</td><td class="coop-dots">${x.lv.slice(1).map((k, i) => k ? `<span style="--lv:${LVL_COLORS[i + 1]}">N${i + 1}×${k}</span>` : '').join(' ')}${x.lv[0] ? ` <span class="is-fail">✗×${x.lv[0]}</span>` : ''}</td><td>${x.best ? 'N' + x.best : '–'}</td><td><b>${x.score}</b></td></tr>`).join('')}</tbody></table></div>
+      ${never.length ? `<p class="warn">Pas encore de défi : ${never.map(id => esc(nameOf(id))).join(', ')}</p>` : ''}
+    </section>`;
+    main.querySelectorAll('tr[data-id]').forEach(tr => tr.onclick = () => personDialog(tr.dataset.id));
+    $('#coopBack').onclick = () => go('matchs');
+    $('#coopBig').onclick = () => { coopBig = !coopBig; coopFullscreen(coopBig); render(); };
+    $('#fsPlus')?.addEventListener('click', () => { coopFont = Math.min(2, coopFont + .15); render(); });
+    $('#fsMinus')?.addEventListener('click', () => { coopFont = Math.max(.8, coopFont - .15); render(); });
+    $('#coopCsv').onclick = () => {
+      const head = ['Rang', 'Élève', 'Défis', 'Partenaires différents', 'Niveau 1', 'Niveau 2', 'Niveau 3', 'Aucun niveau', 'Meilleur niveau', 'Score'];
+      const rows = rank.map(x => [x.rank, nameOf(x.id), x.d, x.np, x.lv[1], x.lv[2], x.lv[3], x.lv[0], x.best || '', x.score]);
+      const cell = v => { const s = String(v ?? ''); return /[;"\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+      const a = Object.assign(document.createElement('a'), {href: URL.createObjectURL(new Blob(['\ufeff' + [head, ...rows].map(r => r.map(cell).join(';')).join('\r\n')], {type: 'text/csv;charset=utf-8'})), download: `TerrainConnect defis a deux ${today()}.csv`});
+      document.body.appendChild(a); a.click(); a.remove(); toast('Classement téléchargé (tableur)');
+    };
+  }
+  // Dans la fiche de l'élève : ses défis du jour et ceux des séances passées.
+  function coopLines(id) {
+    const c = coopToday(), cfg = coopCfg(), today = c ? coopStats(c, cfg)[id] : null, mine = (c?.entries || []).filter(e => e.a === id || e.b === id);
+    const past = state.history.filter(h => h.coop && h.id !== c?.id).map(h => { const e = h.coop.e.filter(x => x[0] === id || x[1] === id); return e.length ? {h, n: e.length, best: Math.max(...e.map(x => x[2])), np: new Set(e.map(x => x[0] === id ? x[1] : x[0])).size} : null; }).filter(Boolean);
+    if (!mine.length && !past.length) return '';
+    return `<h3>🤝 Défis à deux</h3>
+      ${mine.length ? `<p>Aujourd’hui : <b>${plural(mine.length, 'défi')}</b> · ${plural(today.np, 'partenaire')} · meilleur niveau ${today.best || '–'} · score ${today.score}</p>
+      <ul class="games">${mine.map(e => `<li><span>avec <b>${esc(nameOf(e.a === id ? e.b : e.a))}</b></span><b>${e.l ? `Niveau ${e.l} · ${esc(cfg.levels[e.l - 1]?.n || '')}` : 'Aucun niveau'}</b></li>`).join('')}</ul>` : ''}
+      ${past.length ? `<p class="hint">Séances précédentes : ${past.slice(-6).map(x => `${dateFr(x.h.date)} · ${plural(x.n, 'défi')}, N${x.best || 0}, ${plural(x.np, 'partenaire')}`).join(' — ')}</p>` : ''}`;
+  }
+  // Dans le suivi : les défis sur tout le cycle.
+  function coopCycleCard() {
+    const ses = state.history.filter(h => h.coop);
+    if (!ses.length) return '';
+    const per = {};
+    ses.forEach(h => h.coop.e.forEach(([a, b, l]) => [a, b].forEach((id, i) => { const x = per[id] || (per[id] = {d: 0, partners: new Set(), best: 0, sum: 0, first: null, last: 0}); x.d++; x.partners.add(i ? a : b); x.best = Math.max(x.best, l); x.sum += l; })));
+    ses.forEach(h => { const best = {}; h.coop.e.forEach(([a, b, l]) => [a, b].forEach(id => { best[id] = Math.max(best[id] || 0, l); })); Object.entries(best).forEach(([id, l]) => { const x = per[id]; if (x.first === null) x.first = l; x.last = l; }); });
+    const rows = Object.entries(per).filter(([id]) => person(id)).sort((a, b) => b[1].best - a[1].best || b[1].sum / b[1].d - a[1].sum / a[1].d);
+    return `<section class="card"><h2>🤝 Défis à deux sur le cycle</h2><p class="hint">${plural(ses.length, 'séance')}. Progression : meilleur niveau de la première séance → de la dernière.</p>
+      <div class="table-wrap"><table class="standings"><thead><tr><th>Élève</th><th>Défis</th><th>Partenaires différents</th><th>Niveau moyen</th><th>Meilleur</th><th>Progression</th></tr></thead>
+      <tbody>${rows.map(([id, x]) => `<tr data-id="${id}" class="clickable"><td><b>${esc(nameOf(id))}</b></td><td>${x.d}</td><td>${x.partners.size}</td><td>${(x.sum / x.d).toFixed(1)}</td><td>N${x.best}</td><td>${x.first === null ? '' : `N${x.first} → N${x.last}`}</td></tr>`).join('')}</tbody></table></div></section>`;
+  }
+  // Pour le suivi et le carnet : la séance de défis devient une entrée d'historique.
+  function coopHistory() {
+    const c = coopToday(), cfg = coopCfg();
+    if (!c) return;
+    const others = state.history.filter(h => h.id !== c.id);
+    if (!c.entries.length) { state.history = others; return; }
+    const rank = coopRanking(coopStats(c, cfg)), ranks = Object.fromEntries(rank.filter(x => x.d).map(x => [x.id, `${x.rank}/${rank.length}`]));
+    const ids = [...new Set(c.entries.flatMap(e => [e.a, e.b]))];
+    const entry = {id: c.id, date: c.date, activity: state.activity, sport: 'raquette', format: 'coop', teams: ids.map(id => ({name: nameOf(id), bg: '#e8eef4', ids: [id]})), matches: [], ranks, roles: {},
+      coop: {lv: cfg.levels.map(l => ({n: l.n, c: l.c, p: +l.p || 0})), e: c.entries.map(e => [e.a, e.b, e.l])}};
+    state.history = [...others, entry].sort((a, b) => a.date.localeCompare(b.date)).slice(-80);
+  }
+  function sendCoop() {
+    const c = coopToday(), cfg = coopCfg();
+    if (!c || !c.entries.length) return 0;
+    const st = coopStats(c, cfg), rank = coopRanking(st);
+    let n = 0;
+    for (const x of rank) {
+      if (!x.d) continue;
+      const mine = c.entries.filter(e => e.a === x.id || e.b === x.id);
+      const summary = `Défis à deux · ${nth(x.rank)} sur ${rank.length} · ${plural(x.d, 'défi')} · ${plural(x.np, 'partenaire')} · meilleur niveau ${x.best || '–'}`;
+      const badges = [`Meilleur niveau ${x.best || 0}`, plural(x.np, 'partenaire'), plural(x.d, 'défi'), `Score ${x.score}`];
+      const details = mine.map((e, i) => ({group: 'Défis à deux', label: `Défi ${i + 1} · avec ${nameOf(e.a === x.id ? e.b : e.a)}`, value: e.l ? `Niveau ${e.l} · ${cfg.levels[e.l - 1]?.n || ''} (${cfg.levels[e.l - 1]?.c || ''})`.slice(0, 120) : 'Aucun niveau réussi'}));
+      Carnet.result(x.id, summary.slice(0, 300), {badges: badges.map(b => b.slice(0, 40)), details: details.slice(0, 40)});
+      n++;
+    }
+    return n;
   }
 
   // ----- Bilan des rôles (fiches d'observation sur tout le cycle) -----
@@ -1766,9 +1982,10 @@
     main.innerHTML = `
       ${safetyCard()}
       ${bilanCard()}
+      ${coopCycleCard()}
       ${teamRows.length ? `<section class="card"><h2>🏆 Classement du cycle</h2><div class="table-wrap"><table class="standings"><thead><tr><th>#</th><th>Équipe</th><th>J</th><th>V</th><th>N</th><th>D</th><th>Diff.</th><th>Pts</th></tr></thead>
         <tbody>${teamRows.map((r, i) => `<tr><td><b>${i + 1}</b></td><td><span class="pill" style="--bg:${r.t.bg};--fg:${r.t.fg}">${esc(r.t.name)}</span></td><td>${r.j}</td><td>${r.v}</td><td>${r.n}</td><td>${r.d}</td><td>${r.diff > 0 ? '+' : ''}${r.diff}</td><td><b>${r.pts}</b></td></tr>`).join('')}</tbody></table></div></section>` : ''}
-      <section class="card"><h2>Les séances</h2><ul class="games">${state.history.slice().reverse().map(h => `<li><span>${dateFr(h.date)}${h.activity ? ' · ' + esc(h.activity) : ''}</span><b>${plural(h.matches.length, 'match')}</b><small>${h.sport === 'raquette' ? (h.format === 'double' ? 'Raquette · double' : 'Raquette · simple') : plural(h.teams.length, 'équipe')}</small></li>`).join('')}</ul></section>
+      <section class="card"><h2>Les séances</h2><ul class="games">${state.history.slice().reverse().map(h => `<li><span>${dateFr(h.date)}${h.activity ? ' · ' + esc(h.activity) : ''}</span><b>${h.coop ? plural(h.coop.e.length, 'défi') : plural(h.matches.length, 'match')}</b><small>${h.sport === 'raquette' ? (h.format === 'double' ? 'Raquette · double' : 'Raquette · simple') : plural(h.teams.length, 'équipe')}</small></li>`).join('')}</ul></section>
       <section class="card"><h2>Les élèves sur toutes les séances</h2><div class="table-wrap"><table class="standings"><thead><tr><th>Élève</th><th>Séances</th><th>J</th><th>V</th><th>N</th><th>D</th><th>% V</th><th>Rôles</th></tr></thead>
         <tbody>${rows.map(r => `<tr data-id="${r.id}" class="clickable"><td><b>${esc(nameOf(r.id))}</b></td><td>${r.sessions}</td><td>${r.j}</td><td>${r.v}</td><td>${r.n}</td><td>${r.d}</td><td>${r.j ? Math.round(100 * r.v / r.j) + ' %' : '–'}</td><td>${r.roles}</td></tr>`).join('')}</tbody></table></div>
         <p class="hint">Touche un élève pour voir sa fiche.</p></section>`;
